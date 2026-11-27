@@ -22,6 +22,10 @@ export interface EventUpdateInput {
   date?: string;
 }
 
+/** A slot label always shows the set time in UTC, like `buildSlots`. */
+const utcHhmm = (date: Date) =>
+  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+
 /** Every query is role-scoped: guests see own data, promoters their events, venue managers their venues, admin all. */
 @Injectable()
 export class EventsService {
@@ -507,6 +511,9 @@ export class EventsService {
    * Edit the presentational fields of an event. The caller passes an allowlisted
    * DTO (not a raw body), so promoterId, venueId, status and the money fields can
    * never be flipped by a crafted PATCH.
+   *
+   * Moving the night to another day moves its slots and artist bookings with it,
+   * so a confirmed gig never keeps the old date.
    */
   async update(user: JwtUser, eventId: string, input: EventUpdateInput) {
     const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
@@ -526,13 +533,66 @@ export class EventsService {
       }
       data.capacity = input.capacity;
     }
+    let date: Date | null = null;
     if (input.date !== undefined) {
-      const date = new Date(input.date);
+      date = new Date(input.date);
       if (Number.isNaN(date.getTime())) throw new BadRequestException("Invalid event date");
       data.date = date;
     }
 
-    return prisma.event.update({ where: { id: eventId }, data });
+    const oldDay = Date.UTC(event.date.getUTCFullYear(), event.date.getUTCMonth(), event.date.getUTCDate());
+    const newDay = date
+      ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+      : oldDay;
+    if (newDay === oldDay) return prisma.event.update({ where: { id: eventId }, data });
+
+    // Set times belong to the night: moving it to another day moves every slot
+    // and every DJ booking with it, keeping each set's time of day and its label
+    // in sync. Bookings carry their own start/end copy for the artist portal, so
+    // moving only the slots leaves confirmed gigs on the old date.
+    const shift = newDay - oldDay;
+    const [slots, bookings] = await Promise.all([
+      prisma.eventSlot.findMany({
+        where: { eventId },
+        select: { id: true, startsAt: true, endsAt: true },
+      }),
+      prisma.artistBooking.findMany({
+        where: { eventId },
+        select: { id: true, slotId: true, startAt: true, endAt: true },
+      }),
+    ]);
+    const movedSlots = new Map(
+      slots.map((slot) => [
+        slot.id,
+        {
+          startsAt: new Date(slot.startsAt.getTime() + shift),
+          endsAt: new Date(slot.endsAt.getTime() + shift),
+        },
+      ]),
+    );
+    await prisma.$transaction([
+      prisma.event.update({ where: { id: eventId }, data }),
+      ...slots.map((slot) => {
+        const times = movedSlots.get(slot.id)!;
+        return prisma.eventSlot.update({
+          where: { id: slot.id },
+          data: { ...times, label: `${utcHhmm(times.startsAt)}–${utcHhmm(times.endsAt)}` },
+        });
+      }),
+      ...bookings.map((booking) => {
+        // A slot-linked booking follows its slot exactly; a legacy booking has
+        // no slot to read, so shift its own copy of the times.
+        const times = booking.slotId ? movedSlots.get(booking.slotId) : undefined;
+        return prisma.artistBooking.update({
+          where: { id: booking.id },
+          data: {
+            startAt: times?.startsAt ?? new Date(booking.startAt.getTime() + shift),
+            endAt: times?.endsAt ?? new Date(booking.endAt.getTime() + shift),
+          },
+        });
+      }),
+    ]);
+    return prisma.event.findUnique({ where: { id: eventId } });
   }
 
   async listForPromoter(user: JwtUser, paging: Paging = parsePaging()) {
