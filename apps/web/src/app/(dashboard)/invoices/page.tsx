@@ -112,7 +112,7 @@ export default function Invoices() {
       />
 
       {error && (
-        <p role="alert" className="text-red-400 text-sm">
+        <p role="alert" className="text-alert text-sm">
           {error}
         </p>
       )}
@@ -265,7 +265,7 @@ function StatementBlock({
             </p>
             <p>
               Paid <span className="text-neon tabular-nums">{rand(paid)}</span> · Outstanding{" "}
-              <span className={outstanding > 0 ? "text-yellow-400 tabular-nums" : "text-muted tabular-nums"}>
+              <span className={outstanding > 0 ? "text-warn tabular-nums" : "text-muted tabular-nums"}>
                 {rand(outstanding)}
               </span>
             </p>
@@ -340,7 +340,7 @@ function StatementBlock({
               CANCEL
             </button>
             <span className="text-xs text-muted">Defaults to your own address.</span>
-            {statementError && <span className="text-xs text-red-400">{statementError}</span>}
+            {statementError && <span className="text-xs text-alert">{statementError}</span>}
           </form>
         )}
       </div>
@@ -471,7 +471,7 @@ function InvoiceRows({
             </a>
           </div>
           {sentTo && <p className="mt-1 text-[10px] text-neon">Sent to {sentTo}</p>}
-          {rowError && <p className="mt-1 text-[10px] text-red-400">{rowError}</p>}
+          {rowError && <p className="mt-1 text-[10px] text-alert">{rowError}</p>}
         </td>
       </tr>
 
