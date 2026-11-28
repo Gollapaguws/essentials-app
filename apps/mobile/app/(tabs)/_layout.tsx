@@ -49,6 +49,9 @@ export default function TabsLayout() {
                 headerStyle: { backgroundColor: paper.bg },
                 headerTintColor: paper.text,
                 headerTitleStyle: { fontWeight: "900" },
+                // The scene sits behind the ScrollView; without this the rubber-band
+                // overscroll shows the app's dark background through the paper screen.
+                sceneStyle: { backgroundColor: paper.bg },
                 tabBarStyle: { backgroundColor: paper.bg, borderTopColor: paper.border },
                 tabBarActiveTintColor: paper.neon,
                 tabBarInactiveTintColor: paper.faint,
