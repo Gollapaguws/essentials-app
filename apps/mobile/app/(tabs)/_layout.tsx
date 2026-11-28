@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Briefcase, Calendar, Disc3, ScanLine, Ticket, User, Users } from "lucide-react-native";
 import { api } from "@essentials/api-client";
-import { colors } from "../../theme";
+import { colors, paper } from "../../theme";
 
 /** Roles that own events; the API gates /events/manage/list the same way. */
 const STAFF_ROLES = ["promoter", "admin"];
@@ -43,7 +43,17 @@ export default function TabsLayout() {
         name="gigs"
         options={
           dj
-            ? { title: "GIGS", tabBarIcon: ({ color }) => <Disc3 color={color} size={22} /> }
+            ? {
+                title: "GIGS",
+                // The gigs screens are paper, so the chrome around them is too.
+                headerStyle: { backgroundColor: paper.bg },
+                headerTintColor: paper.text,
+                headerTitleStyle: { fontWeight: "900" },
+                tabBarStyle: { backgroundColor: paper.bg, borderTopColor: paper.border },
+                tabBarActiveTintColor: paper.neon,
+                tabBarInactiveTintColor: paper.faint,
+                tabBarIcon: ({ color }) => <Disc3 color={color} size={22} />,
+              }
             : { href: null }
         }
       />

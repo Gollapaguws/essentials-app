@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { api, ApiError } from "@essentials/api-client";
-import { colors, type } from "../../theme";
+import { paper, type } from "../../theme";
 
 interface Gig {
   id: string;
@@ -40,10 +42,10 @@ const rand = (v: number) => `R${v.toLocaleString()}`;
 
 const statusColor = (status: string) =>
   status === "confirmed" || status === "completed" || status === "paid"
-    ? colors.neon
+    ? paper.ok
     : status === "pending" || status === "sent"
-      ? "#FACC15"
-      : colors.muted;
+      ? paper.warn
+      : paper.muted;
 
 /**
  * DJ tab: open slots to apply for, the gigs already agreed, and the money those
@@ -86,6 +88,15 @@ export default function Gigs() {
     load();
   }, [load]);
 
+  // This screen is paper while the rest of the app is dark, so the status bar
+  // icons have to flip with it.
+  useFocusEffect(
+    useCallback(() => {
+      StatusBar.setStyle("dark", true);
+      return () => StatusBar.setStyle("light", true);
+    }, []),
+  );
+
   const apply = async (slotId: string) => {
     setApplying(slotId);
     setError(null);
@@ -105,7 +116,7 @@ export default function Gigs() {
 
   return (
     <ScrollView
-      style={{ backgroundColor: colors.bg }}
+      style={{ backgroundColor: paper.bg }}
       contentContainerStyle={s.wrap}
       refreshControl={
         <RefreshControl
@@ -115,13 +126,13 @@ export default function Gigs() {
             await load();
             setRefreshing(false);
           }}
-          tintColor={colors.neon}
+          tintColor={paper.neon}
         />
       }
     >
-      <Text style={[type.display, { color: colors.neon }]}>GIGS</Text>
-      {notice && <Text style={{ color: colors.neon }}>{notice}</Text>}
-      {error && <Text style={{ color: colors.muted }}>{error}</Text>}
+      <Text style={[type.display, { color: paper.neon }]}>GIGS</Text>
+      {notice && <Text style={{ color: paper.ok }}>{notice}</Text>}
+      {error && <Text style={{ color: paper.alert }}>{error}</Text>}
 
       <View style={s.card}>
         <Text style={s.cardTitle}>MONEY</Text>
@@ -155,16 +166,16 @@ export default function Gigs() {
                     slot.taken ? s.slotTaken : applying === slot.id ? s.slotBusy : null,
                   ]}
                 >
-                  <Text style={[s.slotText, slot.taken && { color: colors.muted, textDecorationLine: "line-through" }]}>
+                  <Text style={[s.slotText, slot.taken && { color: paper.muted, textDecorationLine: "line-through" }]}>
                     {slot.label}
                   </Text>
                   {slot.role ? (
-                    <Text style={[s.slotRole, slot.taken && { color: colors.muted }]}>
+                    <Text style={[s.slotRole, slot.taken && { color: paper.muted }]}>
                       {slot.role}
                       {slot.bpmRange ? ` · ${slot.bpmRange} BPM` : ""}
                     </Text>
                   ) : null}
-                  <Text style={[s.slotFee, slot.taken && { color: colors.muted }]}>
+                  <Text style={[s.slotFee, slot.taken && { color: paper.muted }]}>
                     {rand(slot.fee)}
                     {slot.applicants > 0 && !slot.taken ? ` · ${slot.applicants} applied` : ""}
                   </Text>
@@ -218,37 +229,37 @@ function Stat({ label, value }: { label: string; value: string }) {
 const s = StyleSheet.create({
   wrap: { padding: 16, gap: 12, paddingBottom: 40 },
   card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: paper.surface,
+    borderColor: paper.border,
     borderWidth: 1,
     borderRadius: 14,
     padding: 16,
     gap: 10,
   },
-  cardTitle: { color: colors.neon, fontWeight: "800", letterSpacing: 1, fontSize: 12 },
+  cardTitle: { color: paper.neon, fontWeight: "800", letterSpacing: 1, fontSize: 12 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  block: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
+  block: { borderTopWidth: 1, borderTopColor: paper.border, paddingTop: 10, gap: 4 },
   spread: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  eventTitle: { color: colors.text, fontWeight: "700", flexShrink: 1 },
-  meta: { color: colors.muted, fontSize: 12 },
-  hint: { color: colors.muted, fontSize: 11 },
+  eventTitle: { color: paper.text, fontWeight: "700", flexShrink: 1 },
+  meta: { color: paper.muted, fontSize: 12 },
+  hint: { color: paper.muted, fontSize: 11 },
   slots: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   slot: {
     borderWidth: 1,
-    borderColor: colors.neon,
+    borderColor: paper.neon,
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 10,
     gap: 2,
   },
-  slotTaken: { borderColor: colors.border },
+  slotTaken: { borderColor: paper.border },
   slotBusy: { opacity: 0.5 },
-  slotText: { color: colors.text, fontWeight: "700", fontSize: 12 },
-  slotRole: { color: colors.muted, fontSize: 10 },
-  slotFee: { color: colors.neon, fontSize: 11 },
+  slotText: { color: paper.text, fontWeight: "700", fontSize: 12 },
+  slotRole: { color: paper.muted, fontSize: 10 },
+  slotFee: { color: paper.neon, fontSize: 11 },
   status: { fontSize: 11, fontWeight: "800", textTransform: "uppercase" },
-  fee: { color: colors.text, fontWeight: "800" },
-  empty: { color: colors.muted, fontSize: 12 },
-  statValue: { color: colors.text, fontWeight: "800", fontSize: 18 },
-  statLabel: { color: colors.muted, fontSize: 10, letterSpacing: 1 },
+  fee: { color: paper.text, fontWeight: "800" },
+  empty: { color: paper.muted, fontSize: 12 },
+  statValue: { color: paper.text, fontWeight: "800", fontSize: 18 },
+  statLabel: { color: paper.muted, fontSize: 10, letterSpacing: 1 },
 });
