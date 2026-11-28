@@ -18,6 +18,7 @@ import type { JwtUser } from "../common/roles.guard";
 import { DoorGigsService } from "./door-gigs.service";
 import {
   IsBoolean,
+  IsEmail,
   IsNumber,
   IsOptional,
   IsString,
@@ -50,6 +51,11 @@ class DecideDoorDto {
 
 class DoorInvoiceDto {
   @IsString() bookingId!: string;
+}
+
+class EmailInvoiceDto {
+  /** Optional: defaults to the venue manager's address. */
+  @IsOptional() @IsEmail() to?: string;
 }
 
 @Controller("door-gigs")
@@ -133,8 +139,22 @@ export class DoorGigsController {
     return this.door.generateInvoice(user, dto.bookingId);
   }
 
+  /** Promoter console: record that the venue has paid this door invoice. */
+  @Post("invoices/:id/paid")
+  @Auth("promoter", "admin")
+  markPaid(@CurrentUser() user: JwtUser, @Param("id") id: string) {
+    return this.door.markInvoicePaid(user, id);
+  }
+
+  /** Promoter console: send a door invoice to the venue manager or another address. */
+  @Post("invoices/:id/email")
+  @Auth("promoter", "admin")
+  email(@CurrentUser() user: JwtUser, @Param("id") id: string, @Body() dto: EmailInvoiceDto) {
+    return this.door.emailInvoice(user, id, dto.to);
+  }
+
   @Get("invoices/:id/print")
-  @Auth("door", "admin")
+  @Auth("door", "promoter", "admin")
   async print(@CurrentUser() user: JwtUser, @Param("id") id: string, @Res() res: Response) {
     const html = await this.door.renderInvoice(user, id);
     res.type("html").send(html);

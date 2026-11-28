@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { prisma } from "@essentials/db";
 import { DoorGigsService } from "./door-gigs.service";
 import type { NotificationsService } from "../notifications/notifications.service";
+import type { AccountMailService } from "../account-mail/account-mail.service";
 import type { ArtistsService } from "../artists/artists.service";
 import type { JwtUser } from "../common/roles.guard";
 
@@ -53,6 +54,7 @@ const service = () =>
     { deliver } as unknown as NotificationsService,
     { currentTravelRate: jest.fn().mockResolvedValue(4.95) } as unknown as ArtistsService,
     { get: () => undefined } as unknown as ConfigService,
+    { sendMessage: jest.fn().mockResolvedValue(true) } as unknown as AccountMailService,
   );
 
 function profile(over: Record<string, unknown> = {}) {
@@ -268,31 +270,27 @@ describe("DoorGigsService.generateInvoice", () => {
     };
   }
 
-  it("bills the fee plus return travel at the platform rate", async () => {
+  it("bills only the door fee, with no travel entry", async () => {
     db.doorBooking.findUnique.mockResolvedValue(completedBooking());
 
     const invoice = await service().generateInvoice(doorUser, "door-booking-1");
 
-    expect(invoice).toMatchObject({ total: expect.any(Number), status: "sent" });
+    expect(invoice).toMatchObject({ total: 750, status: "sent" });
     expect(db.doorInvoice.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         profileId: "profile-1",
         bookingId: "door-booking-1",
         venueId: "venue-1",
         status: "sent",
+        total: 750,
         items: {
-          create: expect.arrayContaining([
-            expect.objectContaining({ amount: 750 }),
-            expect.objectContaining({ label: expect.stringContaining("Travel:") }),
-          ]),
+          create: [expect.objectContaining({ amount: 750 })],
         },
       }),
       include: expect.anything(),
     });
-    expect(db.doorBooking.update).toHaveBeenCalledWith({
-      where: { id: "door-booking-1" },
-      data: { travelFee: expect.any(Number) },
-    });
+    expect(JSON.stringify(db.doorInvoice.create.mock.calls[0][0].data.items)).not.toMatch(/travel/i);
+    expect(db.doorBooking.update).not.toHaveBeenCalled();
   });
 
   it("needs bank details and a completed shift", async () => {

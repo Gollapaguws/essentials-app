@@ -526,8 +526,7 @@ export class ArtistsService {
     });
 
     const gigs = bookings.map((b) => {
-      // Before invoicing, show the travel the invoice will add; afterwards the
-      // stored amount is the snapshot that was actually billed.
+      // Travel is informational only — invoices bill the agreed fee, never travel.
       const travelFee = b.invoice ? b.travelFee : (homeTravel(profile, b.event.venue)?.fee ?? 0);
       return {
         id: b.id,
@@ -537,7 +536,7 @@ export class ArtistsService {
         completedAt: b.completedAt,
         fee: b.performanceFee,
         travelFee,
-        amount: b.invoice?.total ?? b.performanceFee + travelFee,
+        amount: b.invoice?.total ?? b.performanceFee,
         invoice: b.invoice,
       };
     });

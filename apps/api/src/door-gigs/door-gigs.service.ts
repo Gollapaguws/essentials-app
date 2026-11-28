@@ -4,15 +4,18 @@ import {
   ForbiddenException,
   BadRequestException,
   ConflictException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { randomBytes } from "crypto";
 import type { Response } from "express";
 import { ConfigService } from "@nestjs/config";
 import { prisma } from "@essentials/db";
 import { NotificationsService } from "../notifications/notifications.service";
+import { AccountMailService } from "../account-mail/account-mail.service";
 import { ArtistsService, statementMonth } from "../artists/artists.service";
 import { geocodeAddress, homeTravel } from "../common/geo";
 import { escapeHtml } from "../common/html";
+import { renderInvoiceEmail } from "../common/invoice-email";
 import type { JwtUser } from "../common/roles.guard";
 import { parsePaging, type Paging } from "../common/paging";
 
@@ -62,6 +65,7 @@ export class DoorGigsService {
     private notifications: NotificationsService,
     private artists: ArtistsService,
     private config: ConfigService,
+    private mail: AccountMailService,
   ) {}
 
   private appUrl() {
@@ -526,8 +530,9 @@ export class DoorGigsService {
 
   /**
    * Invoice the venue for a shift the promoter confirmed as worked: the door fee
-   * plus return travel from the host's home base at the platform rate. One
-   * invoice per shift — the unique booking id enforces it.
+   * only. Travel is still estimated elsewhere from the host's home base, but it
+   * is not billed on invoices. One invoice per shift — the unique booking id
+   * enforces it.
    */
   async generateInvoice(user: JwtUser, bookingId: string) {
     const profile = await prisma.doorProfile.findUnique({ where: { userId: user.sub } });
@@ -563,17 +568,9 @@ export class DoorGigsService {
       );
     }
 
-    if (!profile.homeAddress || profile.homeLat == null || profile.homeLng == null) {
-      throw new BadRequestException(
-        "Add your home base address on the Door page so travel to the venue can be calculated.",
-      );
-    }
     const venue = booking.event.venue;
-    const travel = homeTravel(profile, venue);
-    if (!travel) {
-      throw new BadRequestException(
-        "This venue has no map coordinates, so travel cannot be calculated. Ask the venue manager to set its location.",
-      );
+    if (booking.fee <= 0) {
+      throw new BadRequestException("This shift pays nothing, so there is nothing to invoice");
     }
 
     const date = booking.event.date.toISOString().slice(0, 10);
@@ -583,37 +580,20 @@ export class DoorGigsService {
         amount: booking.fee,
       },
     ];
-    if (travel.fee > 0) {
-      items.push({
-        label: `Travel: home base to ${venue.name} and back — ${travel.distanceKm.toFixed(1)} km @ R${profile.travelRatePerKm.toFixed(2)}/km`,
-        amount: travel.fee,
-      });
-    }
-    const total = booking.fee + travel.fee;
-    if (total <= 0) {
-      throw new BadRequestException("This shift pays nothing and has no travel, so there is nothing to invoice");
-    }
 
     const number = `ESS-D-${new Date().getFullYear()}-${randomBytes(3).toString("hex").toUpperCase()}`;
-    const [invoice] = await prisma.$transaction([
-      prisma.doorInvoice.create({
-        data: {
-          profileId: profile.id,
-          bookingId: booking.id,
-          venueId: booking.event.venueId,
-          number,
-          status: "sent",
-          total,
-          items: { create: items },
-        },
-        include: { items: true, venue: { select: { name: true } } },
-      }),
-      prisma.doorBooking.update({
-        where: { id: booking.id },
-        data: { travelFee: travel.fee },
-      }),
-    ]);
-    return invoice;
+    return prisma.doorInvoice.create({
+      data: {
+        profileId: profile.id,
+        bookingId: booking.id,
+        venueId: booking.event.venueId,
+        number,
+        status: "sent",
+        total: booking.fee,
+        items: { create: items },
+      },
+      include: { items: true, venue: { select: { name: true } } },
+    });
   }
 
   /**
@@ -946,7 +926,100 @@ export class DoorGigsService {
     res.send(lines.join("\n"));
   }
 
-  /** Branded print-ready door invoice (open and Ctrl+P → PDF). */
+  /** The promoter records the venue's payment, which clears the door invoice everywhere. */
+  async markInvoicePaid(user: JwtUser, invoiceId: string) {
+    const invoice = await prisma.doorInvoice.findUnique({
+      where: { id: invoiceId },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        total: true,
+        profile: { select: { userId: true } },
+        booking: { select: { event: { select: { title: true, promoterId: true } } } },
+      },
+    });
+    if (!invoice) throw new NotFoundException("Invoice not found");
+    if (user.role !== "admin" && invoice.booking.event.promoterId !== user.sub) {
+      throw new ForbiddenException("Not your event");
+    }
+    if (invoice.status === "paid") return { ok: true, status: "paid", idempotent: true };
+
+    await prisma.doorInvoice.update({ where: { id: invoice.id }, data: { status: "paid" } });
+
+    // Best-effort: the payment is recorded even if the bell or Telegram fails.
+    try {
+      const event = invoice.booking.event;
+      await this.notifications.deliver([invoice.profile.userId], {
+        kind: "invoice",
+        title: `Door invoice paid — ${event.title}`,
+        body: `The promoter marked door invoice ${invoice.number} (R${invoice.total.toLocaleString()}) as paid for ${event.title}. The money is on its way — see your door console.`,
+        link: `${this.appUrl()}/door`,
+        channels: ["inapp", "telegram"],
+      });
+    } catch {
+      // Never fail the payment because a notification could not be sent.
+    }
+    return { ok: true, status: "paid" };
+  }
+
+  /** Email one door invoice on to the venue manager (or any address the promoter types). */
+  async emailInvoice(user: JwtUser, invoiceId: string, to?: string) {
+    const invoice = await prisma.doorInvoice.findUnique({
+      where: { id: invoiceId },
+      include: {
+        items: { select: { label: true, amount: true } },
+        profile: {
+          select: {
+            bankAccountHolder: true,
+            bankName: true,
+            bankAccountNumber: true,
+            bankBranchCode: true,
+            bankAccountType: true,
+            user: { select: { name: true, email: true } },
+          },
+        },
+        venue: { select: { name: true, manager: { select: { email: true } } } },
+        booking: {
+          select: { event: { select: { title: true, date: true, promoterId: true } } },
+        },
+      },
+    });
+    if (!invoice) throw new NotFoundException("Invoice not found");
+    if (user.role !== "admin" && invoice.booking.event.promoterId !== user.sub) {
+      throw new ForbiddenException("Not your event");
+    }
+
+    const fromName = invoice.profile.user.name ?? invoice.profile.user.email;
+    const recipient = to?.trim() || invoice.venue?.manager?.email || "";
+    if (!recipient) {
+      throw new BadRequestException(
+        "This venue has no manager email — enter the address to send the invoice to.",
+      );
+    }
+
+    const rendered = renderInvoiceEmail({
+      kind: "door",
+      number: invoice.number,
+      status: invoice.status,
+      fromName,
+      venueName: invoice.venue?.name ?? null,
+      eventTitle: invoice.booking.event.title,
+      eventDate: invoice.booking.event.date,
+      items: invoice.items,
+      total: invoice.total,
+      bank: invoice.profile,
+    });
+    const sent = await this.mail.sendMessage({ to: recipient, ...rendered });
+    if (!sent) {
+      throw new ServiceUnavailableException(
+        "The invoice email could not be sent — check the mail settings and try again.",
+      );
+    }
+    return { sent: true, to: recipient };
+  }
+
+  /** Branded print-ready door invoice (open and Ctrl+P → PDF). Promoters can print their own nights. */
   async renderInvoice(user: JwtUser, invoiceId: string) {
     const invoice = await prisma.doorInvoice.findUnique({
       where: { id: invoiceId },
@@ -954,10 +1027,12 @@ export class DoorGigsService {
         items: true,
         profile: { include: { user: { select: { name: true, email: true } } } },
         venue: { select: { name: true, address: true } },
+        booking: { select: { event: { select: { promoterId: true } } } },
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    if (user.role !== "admin" && invoice.profile.user.email !== user.email) {
+    const promoterOwns = user.role === "promoter" && invoice.booking.event.promoterId === user.sub;
+    if (user.role !== "admin" && invoice.profile.user.email !== user.email && !promoterOwns) {
       throw new ForbiddenException();
     }
 

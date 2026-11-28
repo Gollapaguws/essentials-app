@@ -1,11 +1,19 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from "@nestjs/common";
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import type { Response } from "express";
 import { ConfigService } from "@nestjs/config";
 import { prisma, InvoiceStatus, PaymentStatus } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import { NotificationsService } from "../notifications/notifications.service";
+import { AccountMailService } from "../account-mail/account-mail.service";
 import { randomBytes } from "crypto";
 import { escapeHtml } from "../common/html";
-import { homeTravel } from "../common/geo";
+import { renderInvoiceEmail } from "../common/invoice-email";
 
 /** The fields a venue needs to pay the DJ directly. Account type is optional. */
 const REQUIRED_BANK_FIELDS = [
@@ -43,6 +51,33 @@ function bankDetailsHtml(profile: BankProfile) {
     .join("")}<p class="muted">Please quote the invoice number as your payment reference.</p></div>`;
 }
 
+/** One invoice as the promoter statement lists it. */
+export interface ReceivedInvoiceRow {
+  id: string;
+  kind: "artist" | "door";
+  eventId: string | null;
+  number: string;
+  status: string;
+  total: number;
+  from: string;
+  fromEmail: string;
+  payerEmail: string | null;
+  venue: string | null;
+  eventTitle: string | null;
+  eventDate: string | null;
+  sortAt: string | null;
+  items: Array<{ label: string; amount: number }>;
+}
+
+const money = (value: number) => `R${value.toLocaleString()}`;
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+
+/** A cell that survives commas, quotes and newlines in an event title. */
+function csvCell(value: unknown): string {
+  const text = String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
 /**
  * Phase 3 invoices + payments.
  * - Invoice built from confirmed bookings: performance fee + billable travel legs.
@@ -54,6 +89,7 @@ export class InvoicesService {
   constructor(
     private config: ConfigService,
     private notifications: NotificationsService,
+    private mail: AccountMailService,
   ) {}
 
   async list(user: JwtUser) {
@@ -70,9 +106,9 @@ export class InvoicesService {
    * Invoice the venue for a gig the promoter has confirmed as played.
    *
    * One completed booking per invoice, at the stipulated fee (the event's hourly
-   * DJ rate × the slot's length) plus return travel from the DJ's home base to
-   * the venue at the platform rate. A booking can only ever be billed once — the
-   * unique `bookingId` is what enforces that, not the UI.
+   * DJ rate × the slot's length). Travel is still estimated elsewhere from the
+   * DJ's home base, but it is not billed on invoices. A booking can only ever be
+   * billed once — the unique `bookingId` is what enforces that, not the UI.
    */
   async generate(user: JwtUser, bookingIds?: string[]) {
     const profile = await prisma.artistProfile.findUnique({ where: { userId: user.sub } });
@@ -116,21 +152,7 @@ export class InvoicesService {
       );
     }
 
-    if (!profile.homeAddress || profile.homeLat == null || profile.homeLng == null) {
-      throw new BadRequestException(
-        "Add your home base address in My Profile so travel to the venue can be calculated.",
-      );
-    }
-
-    const venue = booking.event.venue;
-    const travel = homeTravel(profile, venue);
-    if (!travel) {
-      throw new BadRequestException(
-        "This venue has no map coordinates, so travel cannot be calculated. Ask the venue manager to set its location.",
-      );
-    }
-
-    const venueName = venue.name;
+    const venueName = booking.event.venue.name;
     const hours = Math.max(0.25, (booking.endAt.getTime() - booking.startAt.getTime()) / 3_600_000);
     const number = `ESS-${new Date().getFullYear()}-${randomBytes(3).toString("hex").toUpperCase()}`;
     const items = [
@@ -139,33 +161,422 @@ export class InvoicesService {
         amount: booking.performanceFee,
       },
     ];
-    if (travel.fee > 0) {
-      items.push({
-        label: `Travel: home base to ${venueName} and back — ${travel.distanceKm.toFixed(1)} km @ R${profile.travelRatePerKm.toFixed(2)}/km`,
-        amount: travel.fee,
-      });
-    }
-    const total = booking.performanceFee + travel.fee;
 
-    const [invoice] = await prisma.$transaction([
-      prisma.invoice.create({
-        data: {
-          artistId: profile.id,
-          bookingId: booking.id,
-          venueId: booking.event.venueId,
-          number,
-          status: InvoiceStatus.sent,
-          total,
-          items: { create: items },
+    return prisma.invoice.create({
+      data: {
+        artistId: profile.id,
+        bookingId: booking.id,
+        venueId: booking.event.venueId,
+        number,
+        status: InvoiceStatus.sent,
+        total: booking.performanceFee,
+        items: { create: items },
+      },
+      include: { items: true, venue: { select: { name: true } }, booking: { select: { id: true } } },
+    });
+  }
+
+  /**
+   * Every invoice sent for a promoter's nights, DJ and door alike. This is what
+   * the promoter console's Invoices statement is built from; admins see the
+   * whole platform.
+   */
+  async received(user: JwtUser): Promise<ReceivedInvoiceRow[]> {
+    const isAdmin = user.role === "admin";
+    const [dj, door] = await Promise.all([
+      prisma.invoice.findMany({
+        where: isAdmin ? {} : { booking: { event: { promoterId: user.sub } } },
+        include: {
+          items: { select: { label: true, amount: true } },
+          artist: { select: { stageName: true, user: { select: { email: true } } } },
+          venue: { select: { name: true, manager: { select: { email: true } } } },
+          booking: {
+            select: {
+              startAt: true,
+              event: { select: { id: true, title: true, date: true } },
+            },
+          },
         },
-        include: { items: true, venue: { select: { name: true } }, booking: { select: { id: true } } },
+        orderBy: { id: "desc" },
       }),
-      // Snapshot the amount on the booking too, so the promoter's DJ history and
-      // the invoice always agree even after the rate changes.
-      prisma.artistBooking.update({ where: { id: booking.id }, data: { travelFee: travel.fee } }),
+      prisma.doorInvoice.findMany({
+        where: isAdmin ? {} : { booking: { event: { promoterId: user.sub } } },
+        include: {
+          items: { select: { label: true, amount: true } },
+          profile: { select: { user: { select: { name: true, email: true } } } },
+          venue: { select: { name: true, manager: { select: { email: true } } } },
+          booking: { select: { event: { select: { id: true, title: true, date: true } } } },
+        },
+        orderBy: { id: "desc" },
+      }),
     ]);
 
-    return invoice;
+    const rows = [
+      ...dj.map((invoice) => ({
+        id: invoice.id,
+        kind: "artist" as const,
+        eventId: invoice.booking?.event.id ?? null,
+        number: invoice.number,
+        status: invoice.status,
+        total: invoice.total,
+        from: invoice.artist.stageName,
+        fromEmail: invoice.artist.user.email,
+        payerEmail: invoice.venue?.manager?.email ?? null,
+        venue: invoice.venue?.name ?? null,
+        eventTitle: invoice.booking?.event.title ?? null,
+        eventDate: invoice.booking?.event.date.toISOString() ?? null,
+        sortAt: (invoice.booking?.startAt ?? invoice.booking?.event.date)?.toISOString() ?? null,
+        items: invoice.items,
+      })),
+      ...door.map((invoice) => ({
+        id: invoice.id,
+        kind: "door" as const,
+        eventId: invoice.booking.event.id,
+        number: invoice.number,
+        status: invoice.status,
+        total: invoice.total,
+        from: invoice.profile.user.name ?? invoice.profile.user.email,
+        fromEmail: invoice.profile.user.email,
+        payerEmail: invoice.venue?.manager?.email ?? null,
+        venue: invoice.venue?.name ?? null,
+        eventTitle: invoice.booking.event.title,
+        eventDate: invoice.booking.event.date.toISOString(),
+        sortAt: invoice.booking.event.date.toISOString(),
+        items: invoice.items,
+      })),
+    ];
+
+    // One statement in date order, newest night first; the two invoice tables
+    // share no ids, so the kind is part of the identity the page uses.
+    return rows.sort((a, b) => (b.sortAt ?? "").localeCompare(a.sortAt ?? ""));
+  }
+
+  /**
+   * The statement for one event, or every night when no event is named. A
+   * statement belongs to a night: its header, lines and totals are that event's
+   * alone, never a running total across the promoter's calendar.
+   */
+  private forStatement(rows: ReceivedInvoiceRow[], eventId?: string) {
+    if (!eventId) return rows;
+    const filtered = rows.filter((row) => row.eventId === eventId);
+    if (!filtered.length) throw new NotFoundException("No invoices for that event");
+    return filtered;
+  }
+
+  /** One event's statement as a branded, print-to-PDF page. */
+  async renderStatement(user: JwtUser, eventId?: string) {
+    const rows = this.forStatement(await this.received(user), eventId);
+    return this.statementHtml(rows, user.email, false, eventId);
+  }
+
+  /** One event's statement as a CSV: one row per invoice line. */
+  async statementCsv(user: JwtUser, res: Response, eventId?: string) {
+    const rows = this.forStatement(await this.received(user), eventId);
+    const lines = [
+      [
+        "date",
+        "invoice",
+        "type",
+        "from",
+        "from_email",
+        "event",
+        "venue",
+        "status",
+        "item",
+        "amount",
+        "invoice_total",
+      ].join(","),
+      ...rows.flatMap((row) => {
+        const base = [
+          day(row.eventDate),
+          row.number,
+          row.kind === "artist" ? "DJ" : "Door",
+          row.from,
+          row.fromEmail,
+          row.eventTitle ?? "",
+          row.venue ?? "",
+          row.status,
+        ];
+        const items = row.items.length ? row.items : [{ label: "", amount: row.total }];
+        return items.map((item) =>
+          [...base, item.label, item.amount, row.total].map(csvCell).join(","),
+        );
+      }),
+    ];
+    const slug = (rows[0]?.eventTitle ?? "night")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="statement-${slug || "night"}-${new Date().toISOString().slice(0, 10)}.csv"`,
+    );
+    res.send(lines.join("\n"));
+  }
+
+  /** Email one event's statement (defaults to the promoter's own address). */
+  async emailStatement(user: JwtUser, to?: string, eventId?: string) {
+    const rows = this.forStatement(await this.received(user), eventId);
+    const recipient = to?.trim() || user.email;
+    if (!recipient) throw new BadRequestException("Enter the address to send the statement to.");
+    const invoiced = rows.reduce((sum, row) => sum + row.total, 0);
+    const paid = rows
+      .filter((row) => row.status === "paid")
+      .reduce((sum, row) => sum + row.total, 0);
+    const night = eventId ? rows[0] : undefined;
+    const subject = night
+      ? `Invoice statement — ${night.eventTitle ?? "Night"} (${day(
+          night.eventDate,
+        )}) — ${rows.length} invoice${rows.length === 1 ? "" : "s"} — ${money(invoiced)}`
+      : `Invoice statement — ${rows.length} invoice${rows.length === 1 ? "" : "s"} — ${money(invoiced)}`;
+    const sent = await this.mail.sendMessage({
+      to: recipient,
+      subject,
+      text: this.statementText(rows, user.email, eventId),
+      html: this.statementHtml(rows, user.email, true, eventId),
+    });
+    if (!sent) {
+      throw new ServiceUnavailableException(
+        "The statement email could not be sent — check the mail settings and try again.",
+      );
+    }
+    return { sent: true, to: recipient, invoices: rows.length, invoiced, paid };
+  }
+
+  private statementText(rows: ReceivedInvoiceRow[], email: string, eventId?: string) {
+    const invoiced = rows.reduce((sum, row) => sum + row.total, 0);
+    const paid = rows
+      .filter((row) => row.status === "paid")
+      .reduce((sum, row) => sum + row.total, 0);
+    const night = eventId ? rows[0] : undefined;
+    return [
+      night
+        ? `Statement of invoices — ${night.eventTitle ?? "Night"} — ${day(
+            night.eventDate,
+          )}${night.venue ? ` — ${night.venue}` : ""} — ${email} — ${new Date()
+            .toISOString()
+            .slice(0, 10)}`
+        : `Statement of invoices — ${email} — ${new Date().toISOString().slice(0, 10)}`,
+      `Invoiced ${money(invoiced)} · Paid ${money(paid)} · Outstanding ${money(invoiced - paid)}`,
+      "",
+      ...rows.flatMap((row) => [
+        `${day(row.eventDate)} · ${row.number} (${row.kind === "artist" ? "DJ" : "Door"}) · ${row.from} · ${
+          row.eventTitle ?? "Night"
+        }${row.venue ? ` at ${row.venue}` : ""} · ${row.status} · ${money(row.total)}`,
+        ...row.items.map((item) => `    - ${item.label} — ${money(item.amount)}`),
+      ]),
+      "",
+      rows.length ? `Statement total ${money(invoiced)}` : "No invoices yet.",
+    ].join("\n");
+  }
+
+  /**
+   * One statement for print and email alike. Inline styles are deliberate: the
+   * same document is opened in a browser to print and dropped into an email,
+   * where a stylesheet in the head is often stripped.
+   */
+  private statementHtml(
+    rows: ReceivedInvoiceRow[],
+    email: string,
+    forEmail = false,
+    eventId?: string,
+  ) {
+    const invoiced = rows.reduce((sum, row) => sum + row.total, 0);
+    const paid = rows
+      .filter((row) => row.status === "paid")
+      .reduce((sum, row) => sum + row.total, 0);
+    const outstanding = invoiced - paid;
+    const night = eventId ? rows[0] : undefined;
+    const prepared = new Date().toISOString().slice(0, 10);
+    const context = night
+      ? `  <p style="margin:8px 0 0;font-size:15px;font-weight:bold">${escapeHtml(
+          night.eventTitle ?? "Night",
+        )}</p>
+    <p style="margin:2px 0 20px;font-size:12px;color:#666">${escapeHtml(
+      day(night.eventDate),
+    )}${night.venue ? ` · ${escapeHtml(night.venue)}` : ""} · ${escapeHtml(
+      email,
+    )} · prepared ${prepared}</p>`
+      : `  <p style="margin:6px 0 20px;font-size:12px;color:#666">${escapeHtml(
+          email,
+        )} · prepared ${prepared}</p>`;
+
+    const groups = rows
+      .map(
+        (row) => `<tr>
+          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;color:#666;white-space:nowrap;vertical-align:top">${day(
+            row.eventDate,
+          )}</td>
+          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;vertical-align:top"><strong>${escapeHtml(
+            row.number,
+          )}</strong><br/><span style="font-size:10px;letter-spacing:1px;color:#888">${
+            row.kind === "artist" ? "DJ" : "DOOR"
+          }</span></td>
+          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;vertical-align:top">${escapeHtml(
+            row.from,
+          )}<br/><span style="font-size:11px;color:#888">${escapeHtml(
+            row.fromEmail,
+          )}</span></td>
+          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;vertical-align:top"><strong>${escapeHtml(
+            row.eventTitle ?? "Night",
+          )}</strong>${
+            row.venue ? ` · ${escapeHtml(row.venue)}` : ""
+          }<br/><span style="font-size:11px;color:#888">${escapeHtml(
+            row.status,
+          )}</span></td>
+          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;text-align:right;white-space:nowrap;vertical-align:top"><strong>${money(
+            row.total,
+          )}</strong></td>
+        </tr>${row.items
+          .map(
+            (item) => `<tr>
+              <td></td><td></td><td></td>
+              <td style="padding:2px 6px 2px 22px;font-size:12px;color:#555">${escapeHtml(
+                item.label,
+              )}</td>
+              <td style="padding:2px 6px;font-size:12px;color:#555;text-align:right;white-space:nowrap">${money(
+                item.amount,
+              )}</td>
+            </tr>`,
+          )
+          .join("")}`,
+      )
+      .join("");
+
+    return `<!doctype html>
+<html><head><title>Invoice statement — ${escapeHtml(email)}</title>
+<style>@media print{body{padding:0;background:#fff}.noprint{display:none}}</style>
+</head>
+<body style="margin:0;padding:24px;background:#f4f4f2;font-family:Helvetica,Arial,sans-serif;color:#0a0a0a">
+  <div style="max-width:820px;margin:0 auto;padding:32px;background:#fff">
+    <p style="margin:0 0 4px;font-size:11px;letter-spacing:4px;color:#00b24a">SONUS</p>
+    <h1 style="margin:0;font-size:22px;letter-spacing:1px">STATEMENT OF INVOICES</h1>
+${context}
+    <p style="margin:0 0 20px;font-size:13px">Invoiced <strong>${money(
+      invoiced,
+    )}</strong> · Paid <strong style="color:#00a844">${money(
+      paid,
+    )}</strong> · Outstanding <strong>${money(outstanding)}</strong></p>
+    ${
+      forEmail
+        ? ""
+        : '<p class="noprint" style="margin:0 0 16px;padding:10px 12px;background:#f4f4f2;font-size:12px;color:#555">Print this page (Ctrl+P / Cmd+P) to save the statement as a PDF.</p>'
+    }
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr>
+        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">DATE</th>
+        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">INVOICE</th>
+        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">FROM</th>
+        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">NIGHT &amp; LINES</th>
+        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:right;font-size:10px;letter-spacing:1px;color:#666">AMOUNT</th>
+      </tr></thead>
+      <tbody>${groups || `<tr><td colspan="5" style="padding:24px 6px;text-align:center;font-size:13px;color:#888">No invoices yet.</td></tr>`}</tbody>
+      <tfoot><tr>
+        <td colspan="4" style="padding:12px 6px;border-top:2px solid #0a0a0a;text-align:right;font-size:11px;letter-spacing:1px;color:#666">STATEMENT TOTAL</td>
+        <td style="padding:12px 6px;border-top:2px solid #0a0a0a;text-align:right;font-size:16px;font-weight:bold;white-space:nowrap">${money(
+          invoiced,
+        )}</td>
+      </tr></tfoot>
+    </table>
+    <p style="margin:24px 0 0;font-size:11px;color:#888">Each invoice is paid directly to the DJ or door host using the payment details on its own print page. This statement is a summary, not a tax invoice.</p>
+  </div>
+</body></html>`;
+  }
+
+  /** The promoter records the venue's payment, which clears the invoice everywhere. */
+  async markPaid(user: JwtUser, invoiceId: string) {
+    const invoice = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        total: true,
+        artist: { select: { userId: true } },
+        booking: { select: { event: { select: { title: true, promoterId: true } } } },
+      },
+    });
+    if (!invoice) throw new NotFoundException("Invoice not found");
+    if (user.role !== "admin" && invoice.booking?.event.promoterId !== user.sub) {
+      throw new ForbiddenException("Not your event");
+    }
+    if (invoice.status === "paid") return { ok: true, status: "paid", idempotent: true };
+
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { status: "paid" } });
+
+    // Best-effort: the payment is recorded even if the bell or Telegram fails.
+    try {
+      const event = invoice.booking?.event;
+      await this.notifications.deliver([invoice.artist.userId], {
+        kind: "invoice",
+        title: `Invoice paid — ${event?.title ?? invoice.number}`,
+        body: `The promoter marked invoice ${invoice.number} (${money(invoice.total)}) as paid${
+          event?.title ? ` for ${event.title}` : ""
+        }. The money is on its way — see your earnings.`,
+        link: `${(this.config.get<string>("APP_URL") ?? "https://sonus.essentialsedm.com").replace(/\/$/, "")}/earnings`,
+        channels: ["inapp", "telegram"],
+      });
+    } catch {
+      // Never fail the payment because a notification could not be sent.
+    }
+    return { ok: true, status: "paid" };
+  }
+
+  /** Email one invoice on to the venue manager (or any address the promoter types). */
+  async email(user: JwtUser, invoiceId: string, to?: string) {
+    const invoice = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      include: {
+        items: { select: { label: true, amount: true } },
+        artist: {
+          select: {
+            stageName: true,
+            bankAccountHolder: true,
+            bankName: true,
+            bankAccountNumber: true,
+            bankBranchCode: true,
+            bankAccountType: true,
+            user: { select: { email: true } },
+          },
+        },
+        venue: { select: { name: true, manager: { select: { email: true } } } },
+        booking: {
+          select: { event: { select: { title: true, date: true, promoterId: true } } },
+        },
+      },
+    });
+    if (!invoice) throw new NotFoundException("Invoice not found");
+    if (user.role !== "admin" && invoice.booking?.event.promoterId !== user.sub) {
+      throw new ForbiddenException("Not your event");
+    }
+
+    const recipient = to?.trim() || invoice.venue?.manager?.email || "";
+    if (!recipient) {
+      throw new BadRequestException(
+        "This venue has no manager email — enter the address to send the invoice to.",
+      );
+    }
+
+    const rendered = renderInvoiceEmail({
+      kind: "artist",
+      number: invoice.number,
+      status: invoice.status,
+      fromName: invoice.artist.stageName,
+      venueName: invoice.venue?.name ?? null,
+      eventTitle: invoice.booking?.event.title ?? null,
+      eventDate: invoice.booking?.event.date ?? null,
+      items: invoice.items,
+      total: invoice.total,
+      bank: invoice.artist,
+    });
+    const sent = await this.mail.sendMessage({ to: recipient, ...rendered });
+    if (!sent) {
+      throw new ServiceUnavailableException(
+        "The invoice email could not be sent — check the mail settings and try again.",
+      );
+    }
+    return { sent: true, to: recipient };
   }
 
   /** Branded print-ready invoice (open and Ctrl+P → PDF, or render with scripts/invoice-pdf.mjs). */
@@ -176,10 +587,14 @@ export class InvoicesService {
         items: true,
         artist: { include: { user: { select: { name: true, email: true } } } },
         venue: { select: { name: true, address: true } },
+        booking: { select: { event: { select: { promoterId: true } } } },
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    if (user.role !== "admin" && invoice.artist.user.email !== user.email) throw new ForbiddenException();
+    const promoterOwns = user.role === "promoter" && invoice.booking?.event.promoterId === user.sub;
+    if (user.role !== "admin" && invoice.artist.user.email !== user.email && !promoterOwns) {
+      throw new ForbiddenException();
+    }
 
     const rows = invoice.items
       .map(

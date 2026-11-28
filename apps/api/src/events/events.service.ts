@@ -20,7 +20,22 @@ export interface EventUpdateInput {
   genres?: string[];
   capacity?: number;
   date?: string;
+  venueId?: string;
+  /** Admin only: the lifecycle moves through the venue decision otherwise. */
+  status?: EventStatus;
+  revenueSplitPromoterPct?: number;
+  djFeePerHour?: number;
+  budget?: number;
+  doorEnabled?: boolean;
+  doorFee?: number;
+  slotCount?: number;
+  slotMinutes?: number;
+  slotStart?: string;
 }
+
+/** Minutes after midnight → "HH:MM", matching the slot plan input. */
+const minuteToHhmm = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** A slot label always shows the set time in UTC, like `buildSlots`. */
 const utcHhmm = (date: Date) =>
@@ -508,17 +523,68 @@ export class EventsService {
   }
 
   /**
-   * Edit the presentational fields of an event. The caller passes an allowlisted
-   * DTO (not a raw body), so promoterId, venueId, status and the money fields can
-   * never be flipped by a crafted PATCH.
-   *
-   * Moving the night to another day moves its slots and artist bookings with it,
-   * so a confirmed gig never keeps the old date.
+   * Edit a night. Everything that describes it is editable: name, venue, date,
+   * capacity, copy, ticket link, genres, money and the slot plan. Ownership
+   * (`promoterId`) and the workspace stay fixed, and only an admin may set the
+   * lifecycle status — approval belongs to the venue manager. Slot and budget
+   * changes go through the same rules as the dedicated slots endpoint, so a
+   * night with DJ applications cannot be silently re-planned.
    */
   async update(user: JwtUser, eventId: string, input: EventUpdateInput) {
     const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
     if (!event) throw new NotFoundException("Event not found");
     this.assertCanManage(event.promoterId, event.venue.managerId, user, event.orgId);
+
+    if (input.status !== undefined && user.role !== "admin") {
+      throw new ForbiddenException("Only an admin can set an event's status directly");
+    }
+
+    // Moving the night to another venue must respect that venue's cap, even when
+    // the capacity itself is not part of this edit.
+    let venue = event.venue;
+    const venueChanged = input.venueId !== undefined && input.venueId !== event.venueId;
+    if (venueChanged) {
+      const next = await prisma.venue.findUnique({ where: { id: input.venueId } });
+      if (!next) throw new NotFoundException("Venue not found");
+      venue = next;
+    }
+    const capacity = input.capacity ?? event.capacity;
+    if (capacity > venue.capacity) {
+      throw new BadRequestException(`Capacity exceeds venue max (${venue.capacity})`);
+    }
+
+    // Apply the slot plan first: its rules can refuse the edit, and nothing may
+    // be written before that answer is known. setSlots then owns the plan fields.
+    const planGiven =
+      input.slotCount !== undefined || input.slotMinutes !== undefined || input.slotStart !== undefined;
+    const hasPlan = event.slotCount != null && event.slotMinutes != null && event.slotStartMinute != null;
+    let planApplied = false;
+    if (planGiven || (hasPlan && (input.djFeePerHour !== undefined || input.budget !== undefined))) {
+      const plan = normalizePlan({
+        djFeePerHour: input.djFeePerHour ?? event.djFeePerHour,
+        budget: input.budget ?? event.budget,
+        slotCount: input.slotCount ?? event.slotCount,
+        slotMinutes: input.slotMinutes ?? event.slotMinutes,
+        slotStart: input.slotStart ?? (hasPlan ? minuteToHhmm(event.slotStartMinute!) : null),
+      });
+      const changed =
+        plan !== null &&
+        (plan.djFeePerHour !== event.djFeePerHour ||
+          plan.budget !== event.budget ||
+          plan.slotCount !== event.slotCount ||
+          plan.slotMinutes !== event.slotMinutes ||
+          plan.slotStartMinute !== event.slotStartMinute);
+      if (changed) {
+        await this.setSlots(user, eventId, {
+          djFeePerHour: plan.djFeePerHour,
+          budget: plan.budget,
+          slotCount: plan.slotCount,
+          slotMinutes: plan.slotMinutes,
+          slotStart: minuteToHhmm(plan.slotStartMinute),
+        });
+        planApplied = true;
+      }
+    }
 
     const data: Prisma.EventUpdateInput = {};
     if (input.title !== undefined) data.title = input.title.trim();
@@ -527,12 +593,34 @@ export class EventsService {
     if (input.ticketUrl !== undefined) data.ticketUrl = input.ticketUrl;
     if (input.lineup !== undefined) data.lineup = input.lineup as Prisma.InputJsonValue;
     if (input.genres !== undefined) data.genres = input.genres;
-    if (input.capacity !== undefined) {
-      if (input.capacity > event.venue.capacity) {
-        throw new BadRequestException(`Capacity exceeds venue max (${event.venue.capacity})`);
+    if (input.capacity !== undefined) data.capacity = capacity;
+    if (venueChanged) {
+      data.venue = { connect: { id: venue.id } };
+      // The venue that takes the booking is the one that approves it: moving to
+      // someone else's room puts the night back in their queue.
+      if (user.role !== "admin") {
+        const selfManaged = !venue.managerId || venue.managerId === user.sub;
+        if (selfManaged && event.status === EventStatus.pending_venue_approval) {
+          data.status = EventStatus.approved;
+        } else if (
+          !selfManaged &&
+          (event.status === EventStatus.approved || event.status === EventStatus.live)
+        ) {
+          data.status = EventStatus.pending_venue_approval;
+        }
       }
-      data.capacity = input.capacity;
     }
+    if (input.status !== undefined) data.status = input.status;
+    if (input.revenueSplitPromoterPct !== undefined) {
+      data.revenueSplitPromoterPct = input.revenueSplitPromoterPct;
+    }
+    if (!planApplied && input.djFeePerHour !== undefined) data.djFeePerHour = input.djFeePerHour;
+    if (!planApplied && input.budget !== undefined) data.budget = input.budget;
+    if (input.doorEnabled !== undefined) data.doorEnabled = input.doorEnabled;
+    if (input.doorFee !== undefined) data.doorFee = input.doorFee;
+    // A disabled door host never carries a fee that counts against the budget.
+    if (input.doorEnabled === false) data.doorFee = 0;
+
     let date: Date | null = null;
     if (input.date !== undefined) {
       date = new Date(input.date);
@@ -544,6 +632,7 @@ export class EventsService {
     const newDay = date
       ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
       : oldDay;
+
     if (newDay === oldDay) return prisma.event.update({ where: { id: eventId }, data });
 
     // Set times belong to the night: moving it to another day moves every slot
@@ -592,7 +681,10 @@ export class EventsService {
         });
       }),
     ]);
-    return prisma.event.findUnique({ where: { id: eventId } });
+    return prisma.event.findUnique({
+      where: { id: eventId },
+      include: { slots: { orderBy: { startsAt: "asc" } } },
+    });
   }
 
   async listForPromoter(user: JwtUser, paging: Paging = parsePaging()) {

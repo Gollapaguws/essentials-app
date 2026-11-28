@@ -3,8 +3,8 @@ import { ConfigService } from "@nestjs/config";
 import { prisma } from "@essentials/db";
 import { InvoicesService } from "./invoices.service";
 import type { NotificationsService } from "../notifications/notifications.service";
+import type { AccountMailService } from "../account-mail/account-mail.service";
 import type { JwtUser } from "../common/roles.guard";
-import { homeTravel } from "../common/geo";
 
 jest.mock("@essentials/db", () => ({
   prisma: {
@@ -30,6 +30,7 @@ function service() {
   return new InvoicesService(
     { get: () => undefined } as unknown as ConfigService,
     { deliver: jest.fn() } as unknown as NotificationsService,
+    { sendMessage: jest.fn().mockResolvedValue(true) } as unknown as AccountMailService,
   );
 }
 
@@ -58,9 +59,6 @@ const home = {
   homeLat: -33.9249,
   homeLng: 18.4241,
 };
-
-const venueCoords = { lat: -33.9321, lng: 18.8602 };
-const travel = homeTravel({ ...home, travelRatePerKm: 4.95 }, venueCoords)!;
 
 const bank = {
   bankAccountHolder: "Nandi Mokoena",
@@ -100,10 +98,8 @@ describe("InvoicesService.generate", () => {
     );
   });
 
-  it("invoices the fee plus return travel from the DJ's home base", async () => {
-    bookings.findMany.mockResolvedValue([
-      completed({ event: { ...completed().event, venue: { ...completed().event.venue, ...venueCoords } } }),
-    ]);
+  it("invoices only the performance fee, with no travel entry", async () => {
+    bookings.findMany.mockResolvedValue([completed()]);
 
     await service().generate(artist, ["booking-1"]);
 
@@ -112,23 +108,17 @@ describe("InvoicesService.generate", () => {
       artistId: "artist-1",
       bookingId: "booking-1",
       venueId: "venue-1",
-      total: 750 + travel.fee,
+      total: 750,
       status: "sent",
     });
     expect(data.items.create).toEqual([
       { label: expect.stringContaining("1.5h performance"), amount: 750 },
-      {
-        label: expect.stringContaining(`${travel.distanceKm.toFixed(1)} km`),
-        amount: travel.fee,
-      },
     ]);
-    expect(bookings.update).toHaveBeenCalledWith({
-      where: { id: "booking-1" },
-      data: { travelFee: travel.fee },
-    });
+    expect(JSON.stringify(data.items.create)).not.toMatch(/travel/i);
+    expect(bookings.update).not.toHaveBeenCalled();
   });
 
-  it("refuses to invoice until the DJ has a home base", async () => {
+  it("does not need a home base or venue coordinates to invoice", async () => {
     profiles.findUnique.mockResolvedValue({
       id: "artist-1",
       stageName: "Nandi",
@@ -138,19 +128,14 @@ describe("InvoicesService.generate", () => {
       homeLng: null,
       ...bank,
     });
-    bookings.findMany.mockResolvedValue([completed()]);
-
-    await expect(service().generate(artist)).rejects.toThrow(/home base address/i);
-    expect(invoices.create).not.toHaveBeenCalled();
-  });
-
-  it("refuses to bill travel when the venue has no coordinates", async () => {
     bookings.findMany.mockResolvedValue([
       completed({ event: { ...completed().event, venue: { name: "The Vault", lat: null, lng: null } } }),
     ]);
 
-    await expect(service().generate(artist)).rejects.toThrow(/no map coordinates/i);
-    expect(invoices.create).not.toHaveBeenCalled();
+    await expect(service().generate(artist)).resolves.toBeDefined();
+    expect(invoices.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ total: 750 }) }),
+    );
   });
 
   it("refuses to bundle gigs: each venue pays for its own night", async () => {

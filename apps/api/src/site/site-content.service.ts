@@ -58,18 +58,20 @@ export class SiteContentService {
       ? (value["events"] as Record<string, unknown>[])
       : [];
     const announced = await this.announcedEvents();
-    const pruned = this.pruneLineup(
-      curated,
-      new Set(announced.map((e) => e.id)),
-    );
+    // The event owns its date and doors. Keep the curated copy, but read the
+    // schedule from the live row so moving a night updates the card without
+    // anyone re-saving the front page.
+    const dates = new Map(announced.map((e) => [e.id, e.date] as const));
+    const pruned = this.pruneLineup(curated, new Set(dates.keys()));
     const listed = new Set(
       pruned.map((e) => e["eventId"]).filter((id): id is string => typeof id === "string"),
     );
     const auto = announced
       .filter((e) => !listed.has(e.id))
       .map((e) => this.autoEntry(e));
+    const cards = pruned.map((entry) => this.withLiveSchedule(entry, dates));
 
-    value["events"] = await this.withArtists([...pruned, ...auto]);
+    value["events"] = await this.withArtists([...cards, ...auto]);
     return { ...value, updatedAt: row?.updatedAt ?? null } as FrontPageContent & {
       updatedAt: Date | null;
     };
@@ -99,23 +101,8 @@ export class SiteContentService {
     status: string;
     venue: { name: string; address: string | null };
   }) {
-    const day = new Intl.DateTimeFormat("en-ZA", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      timeZone: TZ,
-    })
-      .format(e.date)
-      .replace(/[,\u00a0]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .toUpperCase();
-    const doors = new Intl.DateTimeFormat("en-ZA", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: TZ,
-    }).format(e.date);
+    const day = this.formatDay(e.date);
+    const doors = this.formatDoors(e.date);
     // `12 Albert Rd, Woodstock, Cape Town, 8001` → "Cape Town"; the venue has no
     // separate city column, so the address tail is the best a card can show,
     // minus a trailing postal code.
@@ -133,6 +120,49 @@ export class SiteContentService {
       venue: e.venue.name,
       doors,
       status: e.status === EventStatus.live ? "LIVE" : "ANNOUNCED",
+    };
+  }
+
+  /** The date a card shows, in the club's timezone rather than the server's. */
+  private formatDay(date: Date) {
+    return new Intl.DateTimeFormat("en-ZA", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: TZ,
+    })
+      .format(date)
+      .replace(/[,\u00a0]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toUpperCase();
+  }
+
+  /** Doors open at the event's time — the same clock the rest of the night uses. */
+  private formatDoors(date: Date) {
+    return new Intl.DateTimeFormat("en-ZA", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: TZ,
+    }).format(date);
+  }
+
+  /**
+   * A curated card keeps its wording, but the date and doors belong to the
+   * event. Overlay them at read time so an edit in the dashboard is visible on
+   * the front page immediately.
+   */
+  private withLiveSchedule(entry: Record<string, unknown>, dates: Map<string, Date>) {
+    const id = entry["eventId"];
+    if (typeof id !== "string") return entry;
+    const date = dates.get(id);
+    if (!date) return entry;
+    return {
+      ...entry,
+      displayDate: this.formatDay(date),
+      doors: this.formatDoors(date),
     };
   }
 

@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { prisma } from "@essentials/db";
 import { InvoicesService } from "./invoices.service";
 import type { NotificationsService } from "../notifications/notifications.service";
+import type { AccountMailService } from "../account-mail/account-mail.service";
 import type { JwtUser } from "../common/roles.guard";
 
 jest.mock("@essentials/db", () => ({ prisma: { invoice: { findUnique: jest.fn() } } }));
@@ -15,6 +16,7 @@ const service = () =>
   new InvoicesService(
     { get: () => "https://essentialsedm.com" } as unknown as ConfigService,
     { deliver } as unknown as NotificationsService,
+    { sendMessage: jest.fn().mockResolvedValue(true) } as unknown as AccountMailService,
   );
 
 function invoice(over: Record<string, unknown> = {}) {

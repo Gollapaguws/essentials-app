@@ -76,6 +76,7 @@ describe("SiteContentService.get", () => {
     });
     // 20:00 UTC is 22:00 in Cape Town.
     expect(card.displayDate).toContain("5");
+    expect(card.displayDate).toContain("2026");
     expect(card.artists).toEqual([
       { id: "artist-nova", name: "Nova", time: "22:00–23:00", role: null, bpm: null },
     ]);
@@ -99,6 +100,47 @@ describe("SiteContentService.get", () => {
 
     expect(content.events).toHaveLength(1);
     expect((content.events ?? [])[0]).toMatchObject({ title: "Deep End" });
+  });
+
+  it("reads a curated card's date and doors from the live event", async () => {
+    db.siteContent.findUnique.mockResolvedValue(
+      row({
+        events: [
+          {
+            title: "MOYA",
+            eventId: "event-9",
+            displayDate: "Sun Dec 27 2026",
+            doors: "22:00",
+            city: "Cape Town",
+            venue: "Opium Lounge",
+            price: "TBA",
+            status: "ANNOUNCED",
+          },
+        ],
+      }),
+    );
+    db.event.findMany.mockResolvedValue([
+      {
+        id: "event-9",
+        title: "MOYA",
+        date: new Date("2026-11-27T17:00:00.000Z"),
+        status: "approved",
+        venue: { name: "Opium Lounge", address: null },
+      },
+    ]);
+
+    const content = await service().get();
+    const [card] = (content.events ?? []) as unknown as Record<string, unknown>[];
+
+    // 17:00 UTC is 19:00 in Cape Town on 27 November, not the stale 27 December.
+    expect(card.displayDate).toContain("27");
+    expect(card.displayDate).toContain("NOV");
+    expect(card.displayDate).toContain("2026");
+    expect(card.doors).toBe("19:00");
+    // The promoter's wording, venue and price are still the curated copy.
+    expect(card.title).toBe("MOYA");
+    expect(card.venue).toBe("Opium Lounge");
+    expect(card.price).toBe("TBA");
   });
 
   it("shows confirmed DJs with the time they play", async () => {

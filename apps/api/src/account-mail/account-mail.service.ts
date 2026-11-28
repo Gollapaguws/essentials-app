@@ -219,23 +219,38 @@ export class AccountMailService {
   }
 
   async send(to: string, notice: AccountNotice): Promise<boolean> {
-    const recipient = to?.trim();
+    const rendered = renderAccountNotice(notice, { appUrl: this.appUrl });
+    return this.sendMessage({ to, ...rendered });
+  }
+
+  /**
+   * Any HTML message from the platform's own sender (an invoice, for example).
+   * Same transport and same quiet failure rule as the account notices: a dead
+   * relay is logged here and reported by the caller, never thrown from here.
+   */
+  async sendMessage(mail: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+    replyTo?: string;
+  }): Promise<boolean> {
+    const recipient = mail.to?.trim();
     if (!this.transport || !recipient) return false;
 
-    const rendered = renderAccountNotice(notice, { appUrl: this.appUrl });
     try {
       await this.transport.sendMail({
         from: this.from,
         to: recipient,
-        replyTo: this.replyTo,
-        subject: rendered.subject,
-        text: rendered.text,
-        html: rendered.html,
+        replyTo: mail.replyTo ?? this.replyTo,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
       });
       return true;
     } catch (err) {
       this.logger.warn(
-        `account notice "${notice.kind}" to ${recipient} was not sent: ${(err as Error).message}`,
+        `message "${mail.subject}" to ${recipient} was not sent: ${(err as Error).message}`,
       );
       return false;
     }

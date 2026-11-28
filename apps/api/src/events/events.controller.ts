@@ -8,7 +8,8 @@ import { Res } from "@nestjs/common";
 import { Auth, CurrentUser } from "../common/auth.decorator";
 import { parsePaging } from "../common/paging";
 import type { JwtUser } from "../common/roles.guard";
-import { IsArray, IsBoolean, IsDateString, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from "class-validator";
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from "class-validator";
+import { EventStatus } from "@essentials/db";
 
 class RsvpDto {
   @IsOptional() @IsInt() @Min(1) headcount?: number;
@@ -42,19 +43,29 @@ class DoorCheckInDto {
 }
 
 /**
- * Editable event fields. Ownership, status and money are deliberately absent:
- * they move through dedicated endpoints (clone/cancel/reopen, venue decision,
- * slots) instead of a free-form Prisma write.
+ * Editable event fields: everything that describes the night, including its
+ * venue, date, money and slot plan. Ownership (`promoterId`) and the workspace
+ * stay fixed. Status is admin-only — approval belongs to the venue manager.
  */
 class UpdateEventDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(50) title?: string;
   @IsOptional() @IsString() @MaxLength(4000) description?: string;
+  @IsOptional() @IsString() venueId?: string;
+  @IsOptional() @IsEnum(EventStatus) status?: EventStatus;
   @IsOptional() @IsDateString() date?: string;
   @IsOptional() @IsArray() lineup?: unknown[];
   @IsOptional() @IsInt() @Min(1) capacity?: number;
   @IsOptional() @IsString() @MaxLength(120) dressCode?: string;
   @IsOptional() @IsString() @MaxLength(500) ticketUrl?: string;
   @IsOptional() @IsArray() genres?: string[];
+  @IsOptional() @IsInt() @Min(0) @Max(100) revenueSplitPromoterPct?: number;
+  @IsOptional() @IsInt() @Min(0) djFeePerHour?: number;
+  @IsOptional() @IsInt() @Min(0) budget?: number;
+  @IsOptional() @IsBoolean() doorEnabled?: boolean;
+  @IsOptional() @IsInt() @Min(0) doorFee?: number;
+  @IsOptional() @IsInt() @Min(1) slotCount?: number;
+  @IsOptional() @IsInt() @Min(15) slotMinutes?: number;
+  @IsOptional() @IsString() slotStart?: string;
 }
 
 class SlotFeeDto {
@@ -201,8 +212,9 @@ export class EventsController {
     return this.events.setSlots(user, id, dto);
   }
 
+  /** Promoter/venue/admin: edit every detail of a night they manage (admin: any). */
   @Patch(":id")
-  @Auth("promoter", "venue_manager")
+  @Auth("promoter", "venue_manager", "admin")
   update(@Param("id") id: string, @CurrentUser() user: JwtUser, @Body() dto: UpdateEventDto) {
     return this.events.update(user, id, dto);
   }
