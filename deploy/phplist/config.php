@@ -33,6 +33,26 @@ define('PHPMAILERHOST', getenv('PHPLIST_SMTP_HOST') ?: '172.16.9.1');
 define('PHPMAILERPORT', (int) (getenv('PHPLIST_SMTP_PORT') ?: 2525));
 define('PHPMAILER_SECURE', false);
 
+/*
+ * Sending rate — this VPS sends direct-to-MX from one IP, so the queue has to
+ * be paced. phpList's defaults (1000 messages per 30 s, no per-message delay)
+ * are effectively unlimited and are what gets a newsletter IP throttled or
+ * blocked by Gmail/Yahoo. Current pacing: 500/hour overall, one message every
+ * 7 s, and at most 300/hour to any single recipient domain.
+ *
+ * Ramp up only once SPF, DKIM and DMARC all pass: roughly double
+ * MAILQUEUE_BATCH_SIZE per week while bounce and complaint rates stay flat.
+ * Do not run a campaign before authentication passes — every unauthenticated
+ * send makes the IP block worse.
+ */
+define('MAILQUEUE_BATCH_SIZE', 125);
+define('MAILQUEUE_BATCH_PERIOD', 3600);
+define('MAILQUEUE_THROTTLE', 7); // seconds between messages
+
+define('USE_DOMAIN_THROTTLE', 1);
+define('DOMAIN_BATCH_SIZE', 300);
+define('DOMAIN_BATCH_PERIOD', 3600);
+
 // Bounces are collected by Postfix at the envelope address. Turning the admin
 // page into the only place the queue can run would need a logged-in browser;
 // the image's cron already runs it every minute.
