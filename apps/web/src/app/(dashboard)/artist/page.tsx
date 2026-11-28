@@ -145,7 +145,7 @@ export default function ArtistPortal() {
               type="number"
               disabled
               readOnly
-              className="w-full bg-bg border border-line rounded-lg px-3 py-2 mt-1 opacity-60"
+              className="w-full bg-bg border border-line rounded-lg px-3 py-2 mt-1 text-muted"
               value={form.travelRatePerKm}
             />
             <span className="text-[11px] text-muted">Standard rate set by SONUS</span>

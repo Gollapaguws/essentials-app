@@ -477,7 +477,7 @@ export default function ArtistProfilePage() {
                   id="rate"
                   type="number"
                   disabled
-                  className={`${field} mt-1 opacity-60`}
+                  className={`${field} mt-1 text-muted`}
                   value={profile?.travelRatePerKm ?? form.travelRatePerKm}
                   readOnly
                 />
