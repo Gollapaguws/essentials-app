@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import { fetchMe } from "@/lib/auth";
 import { liveStatus, liveSchedule, setLiveSource, stopLiveSource, startScreenIngest, viewerUrl } from "@/live/live";
+import { SITE_URL } from "@/lib/apiBase";
 
 /**
  * LIVE section on the front page:
@@ -30,6 +31,7 @@ export default function LivePanel({ idleLoop = "" }) {
   const [error, setError] = useState(null);
   const [srcUrl, setSrcUrl] = useState("");
   const [idleMissing, setIdleMissing] = useState(false);
+  const [shared, setShared] = useState(false);
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
   const ingestRef = useRef(null);
@@ -121,6 +123,33 @@ export default function LivePanel({ idleLoop = "" }) {
 
   const isAdmin = me?.role === "admin";
   const showPlayer = !!hlsUrl;
+  const liveUrl = `${SITE_URL}/#live`;
+  const onAir = !!(status.live || status.studioLive);
+  const shareCaption = onAir
+    ? `LIVE NOW — ${schedule?.now?.stageName ?? "SONUS"} in THE ROOM on SONUS. ${liveUrl}`
+    : `THE ROOM on SONUS — ${liveUrl}`;
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(liveUrl);
+      setShared(true);
+      window.setTimeout(() => setShared(false), 2000);
+    } catch {
+      setError("Could not copy the link — copy it from the address bar.");
+    }
+  };
+
+  const share = async () => {
+    if (!navigator.share) {
+      await copyLink();
+      return;
+    }
+    try {
+      await navigator.share({ title: "SONUS — THE ROOM", text: shareCaption, url: liveUrl });
+    } catch {
+      // The share sheet was dismissed; nothing to report.
+    }
+  };
 
   return (
     <section id="live" className="noir-sec" style={{ borderTop: "1px solid rgba(255,255,255,.08)" }}>
@@ -200,6 +229,44 @@ export default function LivePanel({ idleLoop = "" }) {
               ? [scheduleWhen(schedule.next.startsAt), schedule.next.title].filter(Boolean).join(" · ")
               : "Check back for the next live window"}
           </p>
+        </div>
+      </div>
+
+      <div className="noir-share" aria-label="Share the live room">
+        <span className="noir-micro">SHARE THE ROOM</span>
+        <div className="noir-share-links">
+          <button type="button" onClick={() => void copyLink()}>
+            {shared ? "COPIED" : "COPY LINK"}
+          </button>
+          <button type="button" onClick={() => void share()}>
+            SHARE
+          </button>
+          <a
+            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareCaption)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            X
+          </a>
+          <a href={`https://wa.me/?text=${encodeURIComponent(shareCaption)}`} target="_blank" rel="noreferrer">
+            WHATSAPP
+          </a>
+          <a
+            href={`https://t.me/share/url?url=${encodeURIComponent(liveUrl)}&text=${encodeURIComponent(
+              shareCaption,
+            )}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            TELEGRAM
+          </a>
+          <a
+            href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(liveUrl)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            FACEBOOK
+          </a>
         </div>
       </div>
 

@@ -691,6 +691,33 @@
   text-transform: uppercase;
 }
 
+/* Field labels on a lineup card: DATE and SET TIMES. */
+.noir-card-label {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: rgba(212, 175, 55, 0.82);
+  white-space: nowrap;
+}
+
+.noir-frame-date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.noir-frame-date-value {
+  color: var(--noir-ice);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
 .noir-frame-meta {
   display: flex;
   justify-content: space-between;
@@ -1057,6 +1084,51 @@ a.noir-dj:hover .noir-dj-name {
   font-size: 13px;
 }
 
+.noir-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 14px clamp(14px, 3vw, 28px);
+  border-bottom: 1px solid var(--noir-line);
+}
+
+.noir-share-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.noir-share-links a,
+.noir-share-links button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(243, 217, 139, 0.35);
+  background: transparent;
+  color: var(--noir-ice);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.3s, color 0.3s, border-color 0.3s;
+}
+
+.noir-share-links a:hover,
+.noir-share-links button:hover {
+  border-color: var(--noir-ice);
+  background: var(--noir-ice);
+  color: var(--noir-void);
+}
+
 .noir-stream-screen {
   position: relative;
   display: grid;
@@ -1145,6 +1217,11 @@ a.noir-dj:hover .noir-dj-name {
   .noir-stream-foot .noir-micro {
     font-size: 10px;
     letter-spacing: 0.14em;
+  }
+
+  .noir-share {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .noir-schedule {

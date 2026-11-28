@@ -17,13 +17,19 @@ export default function LineupStrip({ events = [] }) {
           ? events.map((event) => (
               <article key={event.id} className="noir-frame">
                 <span className="noir-scan" aria-hidden="true" />
-                <span className="noir-micro">{event.displayDate}</span>
+                <span className="noir-frame-date">
+                  <span className="noir-card-label">Date</span>
+                  <span className="noir-frame-date-value">
+                    {event.displayDate || "TBA"}
+                  </span>
+                </span>
                 <span className="noir-frame-title">{event.title}</span>
                 <span className="noir-micro">
                   {event.city ? `${event.city} — ${event.venue}` : event.venue}
                 </span>
                 {Array.isArray(event.artists) && event.artists.length > 0 && (
                   <span className="noir-djs">
+                    <span className="noir-card-label">Set times</span>
                     {event.artists.map((dj, i) => {
                       const key = `${dj.id ?? dj.name}-${i}`;
                       const content = (
