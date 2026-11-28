@@ -1,3 +1,10 @@
+import { readFileSync } from "node:fs";
+
+/** The dashboard's own package version, shown in the console footer. */
+const { version: appVersion } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+);
+
 /** @type {import('next').NextConfig} */
 // Production always serves the dashboard under /dashboard (nginx routes that
 // prefix), so default it there too. Without this, a plain `next build` bakes an
@@ -31,7 +38,10 @@ const nextConfig = {
   // Stamped into every page at build time. An open tab compares it with the
   // build the server is serving and offers a reload, so a deploy cannot leave a
   // dashboard pointing at chunks that no longer exist.
-  env: { NEXT_PUBLIC_BUILD_ID: process.env.NEXT_PUBLIC_BUILD_ID ?? String(Date.now()) },
+  env: {
+    NEXT_PUBLIC_BUILD_ID: process.env.NEXT_PUBLIC_BUILD_ID ?? String(Date.now()),
+    NEXT_PUBLIC_APP_VERSION: appVersion,
+  },
   // The deploy builds into a scratch directory and swaps it in, so the running
   // server never sees a half-written .next and cannot outlive its own chunks.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
