@@ -240,7 +240,7 @@ export default function Door() {
                 <button
                   onClick={() => checkIn(g)}
                   disabled={busyId === g.id}
-                  className="min-h-11 rounded-lg bg-neon px-4 text-sm font-black tracking-widest text-bg disabled:opacity-40"
+                  className="min-h-11 rounded-lg bg-neon px-4 text-sm font-black tracking-widest text-bg disabled:opacity-60"
                 >
                   {busyId === g.id ? "CHECKING…" : "CHECK IN"}
                 </button>

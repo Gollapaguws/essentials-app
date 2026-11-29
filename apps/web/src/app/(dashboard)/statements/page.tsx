@@ -360,7 +360,7 @@ export default function Statements() {
                   onClick={() => void emailStatement(dj)}
                   disabled={sendingId === dj.id}
                   title={`Email ${dj.stageName} their ${monthLabel(month)} statement`}
-                  className="border border-neon/40 text-neon rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest disabled:opacity-40"
+                  className="border border-neon/40 text-neon rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest disabled:opacity-60"
                 >
                   {sendingId === dj.id ? "SENDING…" : "EMAIL MONTH"}
                 </button>

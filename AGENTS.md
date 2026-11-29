@@ -35,8 +35,16 @@ Run what the change needs, from the repo root:
 ```bash
 npm run build --workspace @essentials/web   # dashboard compiles
 npm run lint  --workspace @essentials/web   # eslint, --quiet
-npm run check:contrast                      # every rendered token pair clears WCAG AA
+npm run check:contrast                      # every colour pairing in the source clears WCAG AA
+npm run check:brand                         # every surface and document matches the palette
 ```
+
+Visual changes are looked at, not assumed. `npm run render:console` drives a real
+Chromium through a signed-in session and writes one screenshot per route per
+width to `artifacts/console`; `npm run check:visual` compares them with the
+committed baseline in `apps/web/visual-baseline`. Both skip cleanly when there is
+no Chromium, no dashboard or no `CONSOLE_EMAIL`/`CONSOLE_PASSWORD`, so a skipped
+run is reported as skipped and never as a rendered screen.
 
 For the API: `npm test --workspace @essentials/api` (jest) and
 `npx tsc --noEmit -p apps/api`. For the public site: `npm run build --workspace @essentials/site`.
@@ -46,9 +54,9 @@ Local dashboard: `npm run dev:web` (Next on port 3001). It needs the API and a
 database, so a UI-only change that cannot get a signed-in session must say so
 under Verification rather than claiming it was clicked through.
 
-There is no `check:no-email` script. The mail relay, the email engine and the
-mailbox screens are real, shipped features; the ban below is on adding *new*
-email systems, not on touching the existing relay.
+`check:no-email` guards the ban on *new* email systems. The mail relay, the
+email engine and the mailbox screens are real, shipped features, so touching
+the existing relay is in scope; adding a provider is not.
 
 ## Standing bans
 

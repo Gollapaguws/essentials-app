@@ -143,7 +143,7 @@ export default function Notifications() {
             <button
               onClick={markAll}
               disabled={busy || unread === 0}
-              className="bg-neon text-bg font-black rounded-lg px-3 py-2 text-xs tracking-widest disabled:opacity-40"
+              className="bg-neon text-bg font-black rounded-lg px-3 py-2 text-xs tracking-widest disabled:opacity-60"
             >
               MARK ALL READ
             </button>

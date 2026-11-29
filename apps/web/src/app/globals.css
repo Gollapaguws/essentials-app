@@ -66,7 +66,7 @@
   }
 
   .console-btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[10px] font-black uppercase tracking-[0.16em] transition disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[10px] font-black uppercase tracking-[0.16em] transition disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .console-btn-primary {
@@ -90,11 +90,40 @@
   }
 
   .console-badge {
-    @apply inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.14em];
+    @apply inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.14em];
   }
 
   .console-empty {
     @apply px-4 py-10 text-center text-muted;
+  }
+
+  /* Disabled is a colour state, not a 40% fade: at 40% the label stops being
+     readable on paper, so a correctly disabled button looks like a bug. */
+  .console-btn:disabled,
+  .console-btn:disabled:hover {
+    @apply cursor-not-allowed border-line bg-bg text-muted;
+  }
+
+  .console-input:disabled {
+    @apply cursor-not-allowed text-muted;
+  }
+
+  /* A skeleton has to read as work in progress rather than as a blank panel.
+     The fill stays the hairline colour on purpose (it is not text, so 3:1 does
+     not apply); the motion is what says "loading". */
+  .console-skeleton {
+    @apply rounded bg-line;
+    animation: console-skeleton-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes console-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
   }
 }
 
@@ -193,5 +222,70 @@ body {
   }
   .console-shell main {
     animation: none;
+  }
+  .console-skeleton {
+    animation: none;
+    opacity: 0.75;
+  }
+}
+
+/* -------------------------------------------------------------------- print
+   Statements, guest lists and invoices get printed. The screen treatment is a
+   fixed radial wash over a 72px grid with panels whose only edge is a top
+   hairline — on paper that either eats the gradient or loses the panel. Print
+   gets white ground, black ink, visible rules and no chrome. */
+@media print {
+  html,
+  body {
+    background: #fff;
+    background-image: none;
+    color: #000;
+  }
+
+  .console-shell main {
+    animation: none;
+    padding: 0;
+    max-width: none;
+  }
+
+  .console-shell nav,
+  .console-shell header,
+  .console-shell footer,
+  .console-shell [role="dialog"],
+  .console-shell .console-btn,
+  .console-shell .console-skeleton,
+  .console-shell [aria-live="polite"] {
+    display: none;
+  }
+
+  .console-panel,
+  .console-shell main section,
+  .console-shell main table {
+    background: #fff;
+    border-color: #999;
+  }
+
+  .console-shell main thead {
+    background: #f2f2f2;
+  }
+
+  .console-shell main th,
+  .console-kicker,
+  .console-lede,
+  .console-empty,
+  .console-shell main td {
+    color: #111;
+  }
+
+  .console-shell main tr,
+  .console-shell main section {
+    break-inside: avoid;
+  }
+
+  /* A printed link is useless without its target. */
+  .console-shell main a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 10px;
+    color: #444;
   }
 }

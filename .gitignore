@@ -31,3 +31,6 @@ apps/mobile/ios/
 # Android upload key and its passwords. EAS keeps the authoritative copy;
 # this folder only exists so a local prebuild cannot destroy the key.
 apps/mobile/credentials/
+
+# Rendered console screenshots are regenerated, never committed.
+artifacts/

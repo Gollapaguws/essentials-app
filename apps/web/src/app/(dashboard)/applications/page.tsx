@@ -279,13 +279,13 @@ export default function Applications() {
                       <div className="flex flex-wrap items-baseline gap-2">
                         {a.note && (
                           <p className="text-xs text-warn/90">
-                            <span className="text-[9px] uppercase tracking-widest text-muted">your note</span>{" "}
+                            <span className="text-[10px] uppercase tracking-widest text-muted">your note</span>{" "}
                             {a.note.body}
                           </p>
                         )}
                         <button
                           onClick={() => openNote(a)}
-                          className="text-[9px] uppercase tracking-widest text-muted hover:text-neon"
+                          className="text-[10px] uppercase tracking-widest text-muted hover:text-neon"
                         >
                           {a.note ? "edit note" : "add note"}
                         </button>

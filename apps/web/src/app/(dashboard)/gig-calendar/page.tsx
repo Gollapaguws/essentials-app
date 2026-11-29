@@ -223,7 +223,7 @@ export default function GigCalendar() {
                 <button
                   onClick={() => apply(g.id)}
                   disabled={!picked[g.id]}
-                  className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+                  className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-60"
                 >
                   APPLY
                 </button>
@@ -258,7 +258,7 @@ export default function GigCalendar() {
             <button
               onClick={addBlackout}
               disabled={!blackoutDate}
-              className="bg-neon text-bg font-black rounded-lg px-3 py-2 text-xs tracking-widest disabled:opacity-40"
+              className="bg-neon text-bg font-black rounded-lg px-3 py-2 text-xs tracking-widest disabled:opacity-60"
             >
               BLOCK DAY
             </button>
@@ -301,7 +301,7 @@ export default function GigCalendar() {
                   <button
                     onClick={() => withdraw(g.id)}
                     disabled={cancelling === g.id}
-                    className="border border-red-500 text-alert rounded-lg px-3 py-1 text-xs font-bold tracking-widest disabled:opacity-40"
+                    className="border border-red-500 text-alert rounded-lg px-3 py-1 text-xs font-bold tracking-widest disabled:opacity-60"
                     title="Remove this application from the promoter's queue"
                   >
                     {cancelling === g.id ? "CANCELLING…" : "CANCEL APPLICATION"}

@@ -677,7 +677,7 @@ export default function GoLive() {
                   }}
                   className={`flex-1 rounded-lg py-2 text-xs font-black tracking-widest border ${
                     source === "camera" ? "border-neon text-neon" : "border-line text-muted"
-                  } disabled:opacity-40`}
+                  } disabled:opacity-60`}
                 >
                   CAMERA
                 </button>
@@ -691,7 +691,7 @@ export default function GoLive() {
                   }}
                   className={`flex-1 rounded-lg py-2 text-xs font-black tracking-widest border ${
                     source === "screen" ? "border-neon text-neon" : "border-line text-muted"
-                  } disabled:opacity-40`}
+                  } disabled:opacity-60`}
                 >
                   SCREEN
                 </button>
@@ -782,7 +782,7 @@ export default function GoLive() {
                       ? "Another broadcast is already live"
                       : "Start broadcasting"
                 }
-                className="bg-neon text-bg font-black rounded-lg px-5 py-2 text-xs tracking-widest disabled:opacity-40"
+                className="bg-neon text-bg font-black rounded-lg px-5 py-2 text-xs tracking-widest disabled:opacity-60"
               >
                 GO LIVE
               </button>

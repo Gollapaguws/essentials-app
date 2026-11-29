@@ -168,7 +168,7 @@ export default function ArtistPortal() {
               <button
                 onClick={connectTelegram}
                 disabled={telegram ? !telegram.configured : false}
-                className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+                className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-60"
               >
                 CONNECT TELEGRAM
               </button>

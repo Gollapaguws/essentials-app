@@ -12,7 +12,7 @@ import { prisma } from "@essentials/db";
 import { NotificationsService } from "../notifications/notifications.service";
 import { ArtistsService, statementMonth } from "../artists/artists.service";
 import { geocodeAddress, homeTravel } from "../common/geo";
-import { escapeHtml } from "../common/html";
+import { bankRows, invoiceDocument } from "../common/brand-document";
 import type { JwtUser } from "../common/roles.guard";
 import { parsePaging, type Paging } from "../common/paging";
 
@@ -24,29 +24,6 @@ const REQUIRED_BANK_FIELDS = [
   { label: "branch code", key: "bankBranchCode" },
 ] as const;
 
-type BankProfile = {
-  bankAccountHolder: string | null;
-  bankName: string | null;
-  bankAccountNumber: string | null;
-  bankBranchCode: string | null;
-  bankAccountType: string | null;
-};
-
-/** The payout block on the printable door invoice. */
-function bankDetailsHtml(profile: BankProfile) {
-  const rows = [
-    ["Account holder", profile.bankAccountHolder],
-    ["Bank", profile.bankName],
-    ["Account number", profile.bankAccountNumber],
-    ["Branch code", profile.bankBranchCode],
-    ["Account type", profile.bankAccountType],
-  ].filter(([, value]) => value?.trim());
-  if (!rows.length) return "";
-
-  return `<div class="bank"><h2>Payment details</h2>${rows
-    .map(([label, value]) => `<p><strong>${label}:</strong> ${escapeHtml(value ?? "")}</p>`)
-    .join("")}<p class="muted">Please quote the invoice number as your payment reference.</p></div>`;
-}
 
 /**
  * Door staff booking flow — the same shape as DJ booking:
@@ -961,37 +938,22 @@ export class DoorGigsService {
       throw new ForbiddenException();
     }
 
-    const rows = invoice.items
-      .map(
-        (item) =>
-          `<tr><td>${escapeHtml(item.label)}</td><td style="text-align:right">${item.amount.toLocaleString()}</td></tr>`,
-      )
-      .join("");
-    const bank = bankDetailsHtml(invoice.profile);
-    const payment = bank
+    const bank = bankRows(invoice.profile);
+    const payment = bank.length
       ? "using the bank details above or the payment link sent by SONUS"
       : "via the payment link sent by SONUS";
-    return `<html><head><title>${escapeHtml(invoice.number)}</title><style>
-      body{font-family:Helvetica,Arial,sans-serif;color:#0A0A0A;padding:48px;max-width:640px;margin:auto}
-      h1{letter-spacing:3px;color:#00B24A;margin:0}
-      .bar{border-top:4px solid #00FF66;margin:12px 0 24px}
-      table{width:100%;border-collapse:collapse;margin-top:16px}
-      td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left;font-size:14px}
-      .total{font-size:18px;font-weight:bold}
-      .bank{margin-top:24px;padding:16px;border:1px solid #ddd;background:#fafafa}
-      .bank h2{font-size:14px;letter-spacing:1px;margin:0 0 8px}
-      .bank p{margin:4px 0;font-size:14px}
-      .bank .muted{font-size:12px;color:#666;margin-top:10px}
-    </style></head><body>
-      <h1>SONUS</h1><div class="bar"></div>
-      <p><strong>Door invoice ${escapeHtml(invoice.number)}</strong><br/>
-      Door host: ${escapeHtml(invoice.profile.user.name ?? invoice.profile.user.email)} (${escapeHtml(invoice.profile.user.email)})<br/>
-      Venue: ${escapeHtml(invoice.venue?.name ?? "Venue")}${invoice.venue?.address ? `, ${escapeHtml(invoice.venue.address)}` : ""}<br/>
-      Date: ${new Date().toISOString().slice(0, 10)} · Status: ${escapeHtml(invoice.status)}</p>
-      <table><tr><th>Item</th><th style="text-align:right">Amount</th></tr>${rows}
-      <tr><td class="total">Total</td><td class="total" style="text-align:right">${invoice.total.toLocaleString()}</td></tr></table>
-      ${bank}
-      <p style="font-size:12px;color:#666;margin-top:32px">Payment: ${payment}. Please quote ${escapeHtml(invoice.number)} as the reference.</p>
-    </body></html>`;
+    return invoiceDocument({
+      title: invoice.number,
+      label: `Door invoice ${invoice.number}`,
+      meta: [
+        `Door host: ${invoice.profile.user.name ?? invoice.profile.user.email} (${invoice.profile.user.email})`,
+        `Venue: ${invoice.venue?.name ?? "Venue"}${invoice.venue?.address ? `, ${invoice.venue.address}` : ""}`,
+        `Date: ${new Date().toISOString().slice(0, 10)} · Status: ${invoice.status}`,
+      ],
+      rows: invoice.items.map((item) => [item.label, item.amount.toLocaleString()]),
+      total: invoice.total.toLocaleString(),
+      bank,
+      note: `Payment: ${payment}. Please quote ${invoice.number} as the reference.`,
+    });
   }
 }

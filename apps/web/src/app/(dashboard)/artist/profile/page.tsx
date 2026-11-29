@@ -434,7 +434,7 @@ export default function ArtistProfilePage() {
                     type="button"
                     onClick={useMyLocation}
                     disabled={locating}
-                    className="shrink-0 border border-line rounded-lg px-3 text-[10px] font-bold tracking-widest hover:border-neon hover:text-neon disabled:opacity-40"
+                    className="shrink-0 border border-line rounded-lg px-3 text-[10px] font-bold tracking-widest hover:border-neon hover:text-neon disabled:opacity-60"
                   >
                     {locating ? "LOCATING…" : "USE MY LOCATION"}
                   </button>

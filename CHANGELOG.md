@@ -4,6 +4,38 @@ Notable changes to ESSENTIALS. Dates are UTC.
 
 ## Unreleased
 
+### Brand and verification
+
+- **One palette, declared once.** `scripts/lib/brand-tokens.mjs` is the canonical
+  source for paper, ink, brass and the status colours; each surface maps the
+  roles it uses. `npm run check:brand` reads the dashboard theme, the public
+  site's stylesheet, the mobile theme and the document templates, so a theme
+  change that misses a surface now fails instead of shipping.
+- **Email and invoices are on paper too.** Service email no longer renders on
+  `#0b0b0c`; it is a sheet of paper with forced-light meta tags so a dark-mode
+  client cannot invert it. Both printable invoices — DJ and door host — now
+  come from one builder in `apps/api/src/common/brand-document.ts`, and the
+  retired `#00B24A`/`#00FF66` markings are gone. A spec asserts the palette
+  clears AA and that user input is still escaped.
+- **The contrast gate measures the source, not just the tokens.**
+  `npm run check:contrast` now reads the class strings in `apps/web/src`
+  (1,562 colour utilities), composites alpha (`/80`, `/10`, `bg-fg/10`) over
+  the ground it sits on, and reports invisible edges and colours outside the
+  palette. The previous version read thirteen hardcoded pairs and would have
+  passed every one of the unreadable uses the paper sweep later fixed.
+- **The console can be rendered.** `npm run render:console` drives Chromium
+  through a signed-in session and writes one screenshot per route per width;
+  `npm run check:visual` diffs them against `apps/web/visual-baseline` with no
+  image dependency. Both skip cleanly without a dashboard, a session or a
+  Chromium, and say so.
+- Print styles: white ground, visible rules, no navigation or buttons, and the
+  target of a link spelled out beside it. The screen treatment's fixed radial
+  wash and hairline-only panels print as blank paper otherwise.
+- Skeletons read as work in progress (a slow pulse, honouring
+  `prefers-reduced-motion`) instead of a static hairline block, disabled buttons
+  are a colour state rather than a 40% fade, and the 9px micro-labels have a
+  10px floor.
+
 ### Dashboard
 
 - **A light console.** The dashboard moves from a black ground to paper: warm

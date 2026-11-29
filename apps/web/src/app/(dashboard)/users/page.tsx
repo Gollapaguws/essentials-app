@@ -676,7 +676,7 @@ export default function Users() {
                   type="button"
                   disabled={busyId === mailboxFor.id || !mailboxLocalpart.trim()}
                   onClick={adoptMailbox}
-                  className="rounded-lg px-3 py-2 text-xs font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-40"
+                  className="rounded-lg px-3 py-2 text-xs font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-60"
                 >
                   LINK EXISTING
                 </button>
@@ -714,7 +714,7 @@ export default function Users() {
                     <button
                       disabled={busyId === mailboxFor.id}
                       onClick={saveAliases}
-                      className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-40"
+                      className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-60"
                     >
                       SAVE ALIASES
                     </button>
@@ -740,7 +740,7 @@ export default function Users() {
                     <button
                       disabled={busyId === mailboxFor.id || !catchAllDraft.trim()}
                       onClick={() => void saveCatchAll(catchAllDraft.trim())}
-                      className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-40"
+                      className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-60"
                     >
                       SAVE
                     </button>
@@ -748,7 +748,7 @@ export default function Users() {
                       <button
                         disabled={busyId === mailboxFor.id}
                         onClick={() => void saveCatchAll(null)}
-                        className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-red-500/60 text-alert hover:bg-red-500/10 disabled:opacity-40"
+                        className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-red-500/60 text-alert hover:bg-red-500/10 disabled:opacity-60"
                       >
                         OFF
                       </button>
@@ -765,28 +765,28 @@ export default function Users() {
                   <button
                     disabled={busyId === mailboxFor.id}
                     onClick={resetMailboxPassword}
-                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-yellow-500/50 text-warn hover:bg-yellow-500/10 disabled:opacity-40"
+                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-yellow-500/50 text-warn hover:bg-yellow-500/10 disabled:opacity-60"
                   >
                     RESET PASSWORD
                   </button>
                   <button
                     disabled={busyId === mailboxFor.id}
                     onClick={emailMailboxSettings}
-                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-40"
+                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-60"
                   >
                     EMAIL SETTINGS
                   </button>
                   <button
                     disabled={busyId === mailboxFor.id}
                     onClick={toggleMailbox}
-                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-40"
+                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-60"
                   >
                     {mailboxState.mailbox.status === "active" ? "DISABLE" : "ENABLE"}
                   </button>
                   <button
                     disabled={busyId === mailboxFor.id}
                     onClick={deleteMailbox}
-                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-red-500/60 text-alert hover:bg-red-500/10 disabled:opacity-40"
+                    className="rounded-lg px-3 py-1.5 text-[11px] font-bold tracking-widest border border-red-500/60 text-alert hover:bg-red-500/10 disabled:opacity-60"
                   >
                     DELETE
                   </button>
@@ -925,7 +925,7 @@ export default function Users() {
                             className={
                               u.role === option
                                 ? "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest bg-neon text-bg"
-                                : "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-line text-fg hover:border-neon hover:text-neon disabled:opacity-40"
+                                : "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-line text-fg hover:border-neon hover:text-neon disabled:opacity-60"
                             }
                           >
                             {ROLE_LABEL[option].toUpperCase()}
@@ -943,8 +943,8 @@ export default function Users() {
                           }
                           className={
                             u.mfaDisabled
-                              ? "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-neon/60 text-neon hover:bg-neon/10 disabled:opacity-40"
-                              : "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest text-muted hover:text-fg disabled:opacity-40"
+                              ? "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-neon/60 text-neon hover:bg-neon/10 disabled:opacity-60"
+                              : "rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest text-muted hover:text-fg disabled:opacity-60"
                           }
                         >
                           {u.mfaDisabled ? "TURN ON 2FA" : "TURN OFF 2FA"}
@@ -957,7 +957,7 @@ export default function Users() {
                               : "They have not signed in yet, so there is nothing to reset"
                           }
                           onClick={() => resetSignIn(u)}
-                          className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-yellow-500/50 text-warn hover:bg-yellow-500/10 disabled:opacity-40"
+                          className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-yellow-500/50 text-warn hover:bg-yellow-500/10 disabled:opacity-60"
                         >
                           RESET SIGN-IN
                         </button>
@@ -965,7 +965,7 @@ export default function Users() {
                           disabled={busyId === u.id}
                           onClick={() => void openMailbox(u)}
                           title="Provision or manage this person's mail server mailbox"
-                          className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-40"
+                          className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-line text-muted hover:border-neon hover:text-neon disabled:opacity-60"
                         >
                           {u.mailbox ? "MAILBOX" : "ADD MAILBOX"}
                         </button>

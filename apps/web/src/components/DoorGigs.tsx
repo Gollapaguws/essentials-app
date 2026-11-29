@@ -293,7 +293,7 @@ export function DoorGigs() {
                 type="button"
                 onClick={useMyLocation}
                 disabled={locating}
-                className="border border-line rounded-lg px-3 py-2 text-[10px] font-bold tracking-widest text-muted disabled:opacity-40"
+                className="border border-line rounded-lg px-3 py-2 text-[10px] font-bold tracking-widest text-muted disabled:opacity-60"
               >
                 {locating ? "LOCATING…" : "USE MY LOCATION"}
               </button>
@@ -384,7 +384,7 @@ export function DoorGigs() {
             <button
               onClick={() => apply(event.id)}
               disabled={busy === event.id}
-              className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+              className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-60"
             >
               {busy === event.id ? "SENDING…" : "APPLY"}
             </button>
@@ -428,7 +428,7 @@ export function DoorGigs() {
                 <button
                   onClick={() => withdraw(shift.id)}
                   disabled={busy === shift.id}
-                  className="border border-red-500/60 text-alert rounded-lg px-3 py-1 text-[10px] font-bold tracking-widest disabled:opacity-40"
+                  className="border border-red-500/60 text-alert rounded-lg px-3 py-1 text-[10px] font-bold tracking-widest disabled:opacity-60"
                 >
                   {busy === shift.id ? "CANCELLING…" : "WITHDRAW"}
                 </button>
@@ -442,7 +442,7 @@ export function DoorGigs() {
                 <button
                   onClick={() => invoice(shift)}
                   disabled={busy === shift.id}
-                  className="bg-neon text-bg font-black rounded-lg px-3 py-1 text-[10px] tracking-widest disabled:opacity-40"
+                  className="bg-neon text-bg font-black rounded-lg px-3 py-1 text-[10px] tracking-widest disabled:opacity-60"
                 >
                   {busy === shift.id ? "SENDING…" : "INVOICE VENUE"}
                 </button>

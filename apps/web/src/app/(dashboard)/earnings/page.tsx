@@ -189,7 +189,7 @@ export default function Earnings() {
                             onClick={() => remind(gig)}
                             disabled={remindingId === gig.invoice.id}
                             title="Tell the venue manager this invoice is still unpaid"
-                            className="border border-line text-fg rounded-lg px-2 py-0.5 text-[10px] tracking-widest disabled:opacity-40"
+                            className="border border-line text-fg rounded-lg px-2 py-0.5 text-[10px] tracking-widest disabled:opacity-60"
                           >
                             {remindingId === gig.invoice.id ? "SENDING…" : "REMIND VENUE"}
                           </button>
@@ -203,7 +203,7 @@ export default function Earnings() {
                                 ? "This gig has no agreed fee — the promoter sets the DJ fee per hour on the event"
                                 : "Bill the venue for the agreed fee and return travel"
                             }
-                            className="bg-neon text-bg font-black rounded-lg px-3 py-1 text-[11px] tracking-widest disabled:opacity-40"
+                            className="bg-neon text-bg font-black rounded-lg px-3 py-1 text-[11px] tracking-widest disabled:opacity-60"
                           >
                             {busyId === gig.id ? "SENDING…" : "INVOICE VENUE"}
                           </button>
