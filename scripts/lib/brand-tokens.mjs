@@ -86,6 +86,8 @@ export const documentInk = {
   ink: brand.ink,
   muted: brand.inkMuted,
   brass: brand.brass,
+  /** Paid / settled marks on a statement. */
+  ok: "#3f6b2a",
   alert: brand.alert,
 };
 

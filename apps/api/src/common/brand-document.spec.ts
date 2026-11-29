@@ -1,4 +1,4 @@
-import { PAPER, emailDocument, bankRows } from "./brand-document";
+import { PAPER, emailDocument, invoiceDocument, bankRows } from "./brand-document";
 
 /** WCAG relative luminance, so the paper palette is asserted, not assumed. */
 function luminance(hex: string) {
@@ -39,6 +39,39 @@ describe("brand documents", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<b>Bold</b>");
+    expect(html).not.toContain("<img src=x");
+  });
+
+  it("prints the invoice on paper, not on the retired neon", () => {
+    const html = invoiceDocument({
+      title: "INV-1",
+      label: "Invoice INV-1",
+      meta: ["Artist: Nightcall"],
+      rows: [["Performance fee", "4,500"]],
+      total: "4,500",
+      bank: [["Account holder", "T. Mokoena"]],
+      reference: "INV-1",
+      note: "Thank you.",
+    });
+    for (const hex of ["#00b24a", "#00ff66", "#0a0a0a", "#0b0b0c", "#fafafa"]) {
+      expect(html.toLowerCase()).not.toContain(hex);
+    }
+    expect(html).toContain(PAPER.brass);
+    expect(html).toContain("Account holder:</strong> T. Mokoena");
+    expect(html).toContain("Please quote INV-1 as the reference");
+  });
+
+  it("escapes everything on the printed invoice", () => {
+    const html = invoiceDocument({
+      title: "INV-2",
+      label: "<script>alert(1)</script>",
+      meta: ["Artist: <b>Bold</b>"],
+      rows: [["<img src=x onerror=alert(1)>", "<script>"]],
+      total: "0",
+      note: "<script>",
+    });
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<img src=x");
   });
 

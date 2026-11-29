@@ -13,6 +13,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { AccountMailService } from "../account-mail/account-mail.service";
 import { randomBytes } from "crypto";
 import { escapeHtml } from "../common/html";
+import { PAPER, bankRows, invoiceDocument } from "../common/brand-document";
 import { renderInvoiceEmail } from "../common/invoice-email";
 
 /** The fields a venue needs to pay the DJ directly. Account type is optional. */
@@ -36,21 +37,6 @@ function missingBankFields(profile: BankProfile) {
 }
 
 /** The payout block on the printable invoice. Empty for invoices created before this existed. */
-function bankDetailsHtml(profile: BankProfile) {
-  const rows = [
-    ["Account holder", profile.bankAccountHolder],
-    ["Bank", profile.bankName],
-    ["Account number", profile.bankAccountNumber],
-    ["Branch code", profile.bankBranchCode],
-    ["Account type", profile.bankAccountType],
-  ].filter(([, value]) => value?.trim());
-  if (!rows.length) return "";
-
-  return `<div class="bank"><h2>Payment details</h2>${rows
-    .map(([label, value]) => `<p><strong>${label}:</strong> ${escapeHtml(value ?? "")}</p>`)
-    .join("")}<p class="muted">Please quote the invoice number as your payment reference.</p></div>`;
-}
-
 /** One invoice as the promoter statement lists it. */
 export interface ReceivedInvoiceRow {
   id: string;
@@ -393,49 +379,49 @@ export class InvoicesService {
       ? `  <p style="margin:8px 0 0;font-size:15px;font-weight:bold">${escapeHtml(
           night.eventTitle ?? "Night",
         )}</p>
-    <p style="margin:2px 0 20px;font-size:12px;color:#666">${escapeHtml(
+    <p style="margin:2px 0 20px;font-size:12px;color:${PAPER.muted}">${escapeHtml(
       day(night.eventDate),
     )}${night.venue ? ` · ${escapeHtml(night.venue)}` : ""} · ${escapeHtml(
       email,
     )} · prepared ${prepared}</p>`
-      : `  <p style="margin:6px 0 20px;font-size:12px;color:#666">${escapeHtml(
+      : `  <p style="margin:6px 0 20px;font-size:12px;color:${PAPER.muted}">${escapeHtml(
           email,
         )} · prepared ${prepared}</p>`;
 
     const groups = rows
       .map(
         (row) => `<tr>
-          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;color:#666;white-space:nowrap;vertical-align:top">${day(
+          <td style="padding:10px 6px;border-top:1px solid ${PAPER.line};font-size:13px;color:${PAPER.muted};white-space:nowrap;vertical-align:top">${day(
             row.eventDate,
           )}</td>
-          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;vertical-align:top"><strong>${escapeHtml(
+          <td style="padding:10px 6px;border-top:1px solid ${PAPER.line};font-size:13px;vertical-align:top"><strong>${escapeHtml(
             row.number,
-          )}</strong><br/><span style="font-size:10px;letter-spacing:1px;color:#888">${
+          )}</strong><br/><span style="font-size:10px;letter-spacing:1px;color:${PAPER.muted}">${
             row.kind === "artist" ? "DJ" : "DOOR"
           }</span></td>
-          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;vertical-align:top">${escapeHtml(
+          <td style="padding:10px 6px;border-top:1px solid ${PAPER.line};font-size:13px;vertical-align:top">${escapeHtml(
             row.from,
-          )}<br/><span style="font-size:11px;color:#888">${escapeHtml(
+          )}<br/><span style="font-size:11px;color:${PAPER.muted}">${escapeHtml(
             row.fromEmail,
           )}</span></td>
-          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;vertical-align:top"><strong>${escapeHtml(
+          <td style="padding:10px 6px;border-top:1px solid ${PAPER.line};font-size:13px;vertical-align:top"><strong>${escapeHtml(
             row.eventTitle ?? "Night",
           )}</strong>${
             row.venue ? ` · ${escapeHtml(row.venue)}` : ""
-          }<br/><span style="font-size:11px;color:#888">${escapeHtml(
+          }<br/><span style="font-size:11px;color:${PAPER.muted}">${escapeHtml(
             row.status,
           )}</span></td>
-          <td style="padding:10px 6px;border-top:1px solid #ddd;font-size:13px;text-align:right;white-space:nowrap;vertical-align:top"><strong>${money(
+          <td style="padding:10px 6px;border-top:1px solid ${PAPER.line};font-size:13px;text-align:right;white-space:nowrap;vertical-align:top"><strong>${money(
             row.total,
           )}</strong></td>
         </tr>${row.items
           .map(
             (item) => `<tr>
               <td></td><td></td><td></td>
-              <td style="padding:2px 6px 2px 22px;font-size:12px;color:#555">${escapeHtml(
+              <td style="padding:2px 6px 2px 22px;font-size:12px;color:${PAPER.muted}">${escapeHtml(
                 item.label,
               )}</td>
-              <td style="padding:2px 6px;font-size:12px;color:#555;text-align:right;white-space:nowrap">${money(
+              <td style="padding:2px 6px;font-size:12px;color:${PAPER.muted};text-align:right;white-space:nowrap">${money(
                 item.amount,
               )}</td>
             </tr>`,
@@ -446,40 +432,40 @@ export class InvoicesService {
 
     return `<!doctype html>
 <html><head><title>Invoice statement — ${escapeHtml(email)}</title>
-<style>@media print{body{padding:0;background:#fff}.noprint{display:none}}</style>
+<style>@media print{body{padding:0;background:${PAPER.surface}}.noprint{display:none}}</style>
 </head>
-<body style="margin:0;padding:24px;background:#f4f4f2;font-family:Helvetica,Arial,sans-serif;color:#0a0a0a">
-  <div style="max-width:820px;margin:0 auto;padding:32px;background:#fff">
-    <p style="margin:0 0 4px;font-size:11px;letter-spacing:4px;color:#00b24a">SONUS</p>
+<body style="margin:0;padding:24px;background:${PAPER.bg};font-family:Helvetica,Arial,sans-serif;color:${PAPER.ink}">
+  <div style="max-width:820px;margin:0 auto;padding:32px;background:${PAPER.surface}">
+    <p style="margin:0 0 4px;font-size:11px;letter-spacing:4px;color:${PAPER.brass}">SONUS</p>
     <h1 style="margin:0;font-size:22px;letter-spacing:1px">STATEMENT OF INVOICES</h1>
 ${context}
     <p style="margin:0 0 20px;font-size:13px">Invoiced <strong>${money(
       invoiced,
-    )}</strong> · Paid <strong style="color:#00a844">${money(
+    )}</strong> · Paid <strong style="color:${PAPER.ok}">${money(
       paid,
     )}</strong> · Outstanding <strong>${money(outstanding)}</strong></p>
     ${
       forEmail
         ? ""
-        : '<p class="noprint" style="margin:0 0 16px;padding:10px 12px;background:#f4f4f2;font-size:12px;color:#555">Print this page (Ctrl+P / Cmd+P) to save the statement as a PDF.</p>'
+        : '<p class="noprint" style="margin:0 0 16px;padding:10px 12px;background:${PAPER.bg};font-size:12px;color:${PAPER.muted}">Print this page (Ctrl+P / Cmd+P) to save the statement as a PDF.</p>'
     }
     <table style="width:100%;border-collapse:collapse">
       <thead><tr>
-        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">DATE</th>
-        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">INVOICE</th>
-        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">FROM</th>
-        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:left;font-size:10px;letter-spacing:1px;color:#666">NIGHT &amp; LINES</th>
-        <th style="padding:6px;border-bottom:2px solid #00ff66;text-align:right;font-size:10px;letter-spacing:1px;color:#666">AMOUNT</th>
+        <th style="padding:6px;border-bottom:2px solid ${PAPER.brass};text-align:left;font-size:10px;letter-spacing:1px;color:${PAPER.muted}">DATE</th>
+        <th style="padding:6px;border-bottom:2px solid ${PAPER.brass};text-align:left;font-size:10px;letter-spacing:1px;color:${PAPER.muted}">INVOICE</th>
+        <th style="padding:6px;border-bottom:2px solid ${PAPER.brass};text-align:left;font-size:10px;letter-spacing:1px;color:${PAPER.muted}">FROM</th>
+        <th style="padding:6px;border-bottom:2px solid ${PAPER.brass};text-align:left;font-size:10px;letter-spacing:1px;color:${PAPER.muted}">NIGHT &amp; LINES</th>
+        <th style="padding:6px;border-bottom:2px solid ${PAPER.brass};text-align:right;font-size:10px;letter-spacing:1px;color:${PAPER.muted}">AMOUNT</th>
       </tr></thead>
-      <tbody>${groups || `<tr><td colspan="5" style="padding:24px 6px;text-align:center;font-size:13px;color:#888">No invoices yet.</td></tr>`}</tbody>
+      <tbody>${groups || `<tr><td colspan="5" style="padding:24px 6px;text-align:center;font-size:13px;color:${PAPER.muted}">No invoices yet.</td></tr>`}</tbody>
       <tfoot><tr>
-        <td colspan="4" style="padding:12px 6px;border-top:2px solid #0a0a0a;text-align:right;font-size:11px;letter-spacing:1px;color:#666">STATEMENT TOTAL</td>
-        <td style="padding:12px 6px;border-top:2px solid #0a0a0a;text-align:right;font-size:16px;font-weight:bold;white-space:nowrap">${money(
+        <td colspan="4" style="padding:12px 6px;border-top:2px solid ${PAPER.ink};text-align:right;font-size:11px;letter-spacing:1px;color:${PAPER.muted}">STATEMENT TOTAL</td>
+        <td style="padding:12px 6px;border-top:2px solid ${PAPER.ink};text-align:right;font-size:16px;font-weight:bold;white-space:nowrap">${money(
           invoiced,
         )}</td>
       </tr></tfoot>
     </table>
-    <p style="margin:24px 0 0;font-size:11px;color:#888">Each invoice is paid directly to the DJ or door host using the payment details on its own print page. This statement is a summary, not a tax invoice.</p>
+    <p style="margin:24px 0 0;font-size:11px;color:${PAPER.muted}">Each invoice is paid directly to the DJ or door host using the payment details on its own print page. This statement is a summary, not a tax invoice.</p>
   </div>
 </body></html>`;
   }
@@ -596,38 +582,24 @@ ${context}
       throw new ForbiddenException();
     }
 
-    const rows = invoice.items
-      .map(
-        (i) =>
-          `<tr><td>${escapeHtml(i.label)}</td><td style="text-align:right">${i.amount.toLocaleString()}</td></tr>`,
-      )
-      .join("");
-    const bank = bankDetailsHtml(invoice.artist);
-    const payment = bank
-      ? "using the bank details above or the payment link sent by SONUS"
-      : "via the payment link sent by SONUS";
-    return `<html><head><title>${escapeHtml(invoice.number)}</title><style>
-      body{font-family:Helvetica,Arial,sans-serif;color:#0A0A0A;padding:48px;max-width:640px;margin:auto}
-      h1{letter-spacing:3px;color:#00B24A;margin:0}
-      .bar{border-top:4px solid #00FF66;margin:12px 0 24px}
-      table{width:100%;border-collapse:collapse;margin-top:16px}
-      td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left;font-size:14px}
-      .total{font-size:18px;font-weight:bold}
-      .bank{margin-top:24px;padding:16px;border:1px solid #ddd;background:#fafafa}
-      .bank h2{font-size:14px;letter-spacing:1px;margin:0 0 8px}
-      .bank p{margin:4px 0;font-size:14px}
-      .bank .muted{font-size:12px;color:#666;margin-top:10px}
-    </style></head><body>
-      <h1>SONUS</h1><div class="bar"></div>
-      <p><strong>Invoice ${escapeHtml(invoice.number)}</strong><br/>
-      Artist: ${escapeHtml(invoice.artist.stageName)} (${escapeHtml(invoice.artist.user.email)})<br/>
-      Gig: ${escapeHtml(invoice.venue?.name ?? "Venue")}${invoice.venue?.address ? `, ${escapeHtml(invoice.venue.address)}` : ""}<br/>
-      Date: ${new Date().toISOString().slice(0, 10)} · Status: ${escapeHtml(invoice.status)}</p>
-      <table><tr><th>Item</th><th style="text-align:right">Amount</th></tr>${rows}
-      <tr><td class="total">Total</td><td class="total" style="text-align:right">${invoice.total.toLocaleString()}</td></tr></table>
-      ${bank}
-      <p style="font-size:12px;color:#666;margin-top:32px">Payment: ${payment}. Please quote ${escapeHtml(invoice.number)} as the reference. Thank you for playing.</p>
-    </body></html>`;
+    const payout = bankRows(invoice.artist);
+    const venue = [invoice.venue?.name ?? "Venue", invoice.venue?.address].filter(Boolean).join(", ");
+    return invoiceDocument({
+      title: invoice.number,
+      label: `Invoice ${invoice.number}`,
+      meta: [
+        `Artist: ${invoice.artist.stageName} (${invoice.artist.user.email})`,
+        `Gig: ${venue}`,
+        `Date: ${new Date().toISOString().slice(0, 10)} · Status: ${invoice.status}`,
+      ],
+      rows: invoice.items.map((item) => [item.label, item.amount.toLocaleString()]),
+      total: invoice.total.toLocaleString(),
+      bank: payout,
+      reference: invoice.number,
+      note: `Payment: ${
+        payout.length ? "using the bank details above or the payment link sent by SONUS" : "via the payment link sent by SONUS"
+      }. Thank you for playing.`,
+    });
   }
 
   /**
