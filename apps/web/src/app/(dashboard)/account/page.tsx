@@ -185,7 +185,7 @@ export default function Account() {
                 <button
                   onClick={() => void revoke(device)}
                   disabled={revoking !== null}
-                  className="text-xs tracking-widest text-muted hover:text-alert disabled:opacity-40"
+                  className="text-xs tracking-widest text-muted hover:text-alert disabled:opacity-60"
                 >
                   {revoking === device.id
                     ? "SIGNING OUT…"
@@ -211,7 +211,7 @@ export default function Account() {
               type="button"
               onClick={() => void generateRecovery()}
               disabled={generating}
-              className="border border-neon/50 text-neon rounded-lg px-3 py-2 text-xs font-bold tracking-widest disabled:opacity-40"
+              className="border border-neon/50 text-neon rounded-lg px-3 py-2 text-xs font-bold tracking-widest disabled:opacity-60"
             >
               {generating ? "GENERATING…" : codes ? "REPLACE CODES" : "GENERATE CODES"}
             </button>
@@ -284,7 +284,7 @@ export default function Account() {
                 <button
                   type="submit"
                   disabled={mailSaving || !mailPassword || !mailConfirm}
-                  className="border border-neon/50 text-neon rounded-lg px-3 py-2 text-xs font-bold tracking-widest disabled:opacity-40"
+                  className="border border-neon/50 text-neon rounded-lg px-3 py-2 text-xs font-bold tracking-widest disabled:opacity-60"
                 >
                   {mailSaving ? "SAVING…" : "SET PASSWORD"}
                 </button>

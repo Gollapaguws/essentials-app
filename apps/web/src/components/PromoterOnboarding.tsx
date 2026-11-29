@@ -81,7 +81,7 @@ export function PromoterOnboarding() {
     >
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-[0.18em] text-muted">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-[0.18em] text-muted">
             <span>Setup progress</span>
             <span className="tabular-nums">{percent}%</span>
           </div>
@@ -126,7 +126,7 @@ export function PromoterOnboarding() {
                   >
                     {step.title}
                     {complete && (
-                      <span className="ml-2 text-[9px] font-black uppercase tracking-[0.18em] text-neon">
+                      <span className="ml-2 text-[10px] font-black uppercase tracking-[0.18em] text-neon">
                         Done
                       </span>
                     )}

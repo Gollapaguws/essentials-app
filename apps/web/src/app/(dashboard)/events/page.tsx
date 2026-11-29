@@ -1077,7 +1077,7 @@ export default function EventManager() {
                             <button
                               onClick={() => void saveEdit()}
                               disabled={savingEdit}
-                              className="bg-neon text-bg font-black rounded-lg px-3 py-1 tracking-widest disabled:opacity-40"
+                              className="bg-neon text-bg font-black rounded-lg px-3 py-1 tracking-widest disabled:opacity-60"
                             >
                               {savingEdit ? "SAVING…" : "SAVE CHANGES"}
                             </button>
@@ -1133,7 +1133,7 @@ export default function EventManager() {
                                           ? "This confirmation would put the night over its budget — raise it on Events first"
                                           : undefined
                                       }
-                                      className="bg-neon text-bg font-black rounded-lg px-2 py-0.5 tracking-widest disabled:opacity-40"
+                                      className="bg-neon text-bg font-black rounded-lg px-2 py-0.5 tracking-widest disabled:opacity-60"
                                     >
                                       CONFIRM
                                     </button>
@@ -1148,7 +1148,7 @@ export default function EventManager() {
                                     <button
                                       onClick={() => decideApplication(e.id, a.id, false)}
                                       disabled={deciding === a.id}
-                                      className="border border-red-500 text-alert rounded-lg px-2 py-0.5 font-bold disabled:opacity-40"
+                                      className="border border-red-500 text-alert rounded-lg px-2 py-0.5 font-bold disabled:opacity-60"
                                     >
                                       DECLINE
                                     </button>

@@ -124,9 +124,9 @@ const PAGE_SIZE = 25;
 const field =
   "w-full bg-bg border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-neon";
 const button =
-  "px-3 py-2 rounded-lg border border-line text-xs tracking-wide hover:border-neon hover:text-neon transition disabled:opacity-40 disabled:hover:border-line disabled:hover:text-inherit";
+  "px-3 py-2 rounded-lg border border-line text-xs tracking-wide hover:border-neon hover:text-neon transition disabled:opacity-60 disabled:hover:border-line disabled:hover:text-inherit";
 const quiet =
-  "text-xs text-muted hover:text-neon transition disabled:opacity-40 disabled:hover:text-muted";
+  "text-xs text-muted hover:text-neon transition disabled:opacity-60 disabled:hover:text-muted";
 
 function when(iso: string | null): string {
   if (!iso) return "";
@@ -1019,7 +1019,7 @@ export default function Mail() {
                       }`}
                     >
                       <div className="flex gap-2">
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line text-[9px] text-muted">
+                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line text-[10px] text-muted">
                           {initials(row.from.name)}
                         </span>
                         <div className="min-w-0 flex-1">

@@ -317,7 +317,7 @@ export function TopNav() {
         if (!items.length) return null;
         return (
           <div key={group} className="mt-5 first:mt-2">
-            <p className="px-3 pb-1.5 text-[9px] font-black tracking-[0.26em] text-muted">{group}</p>
+            <p className="px-3 pb-1.5 text-[10px] font-black tracking-[0.26em] text-muted">{group}</p>
             <div className="space-y-0.5">
               {items.map((link) => {
                 const active = isActive(link.href);
@@ -340,7 +340,7 @@ export function TopNav() {
                       <span className="ml-auto flex items-center gap-1.5">
                         {badge > 0 && (
                           <span
-                            className="rounded-full bg-neon px-1.5 text-[9px] font-black leading-4 text-bg"
+                            className="rounded-full bg-neon px-1.5 text-[10px] font-black leading-4 text-bg"
                             aria-label={`${badge} unread message${badge === 1 ? "" : "s"}`}
                           >
                             {badge > 99 ? "99+" : badge}
@@ -363,7 +363,7 @@ export function TopNav() {
     <div className="space-y-2 border-t border-line/70 p-3">
       <div className="rounded-xl border border-line/70 bg-fg/[0.02] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[9px] font-black tracking-[0.2em] text-muted">SIGNED IN</span>
+          <span className="text-[10px] font-black tracking-[0.2em] text-muted">SIGNED IN</span>
           <span className="rounded-full border border-neon/40 bg-neon/5 px-1.5 py-0.5 text-[8px] font-black tracking-[0.14em] text-neon">
             {roleLabel}
           </span>
@@ -375,7 +375,7 @@ export function TopNav() {
       <button
         onClick={signOut}
         title="Ends the Supabase session in this browser and returns to the sign-in screen."
-        className="w-full rounded-lg border border-line/70 px-3 py-2 text-[9px] font-black tracking-[0.2em] text-muted transition hover:border-alert/40 hover:text-alert"
+        className="w-full rounded-lg border border-line/70 px-3 py-2 text-[10px] font-black tracking-[0.2em] text-muted transition hover:border-alert/40 hover:text-alert"
       >
         SIGN OUT
       </button>
@@ -396,7 +396,7 @@ export function TopNav() {
             <span className="text-[15px] font-black tracking-[0.2em] text-neon transition group-hover:opacity-80">SONUS</span>
             <span className="text-[8px] font-black tracking-[0.22em] text-muted">/ EDM</span>
           </Link>
-          <p className="mt-1 text-[9px] font-bold tracking-[0.3em] text-muted">CONTROL ROOM</p>
+          <p className="mt-1 text-[10px] font-bold tracking-[0.3em] text-muted">CONTROL ROOM</p>
           <a
             href="https://essentialsedm.com"
             title="Open the public essentialsedm.com site in a new tab."
@@ -412,7 +412,7 @@ export function TopNav() {
           >
             <span className="text-sm leading-none">⌕</span>
             <span>SEARCH EVERYTHING</span>
-            <span className="ml-auto text-[9px] text-muted">⌘K</span>
+            <span className="ml-auto text-[10px] text-muted">⌘K</span>
           </button>
         </div>
         {navigation()}

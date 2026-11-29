@@ -130,7 +130,7 @@ export default function Settings() {
             </label>
             <button
               disabled={!valid || saving}
-              className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+              className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-60"
             >
               {saving ? "SAVING…" : "SAVE RATE"}
             </button>

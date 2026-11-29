@@ -329,7 +329,7 @@ export default function BookingCalendar() {
               </p>
               <button
                 disabled={saving || noProfile}
-                className="w-full bg-neon text-bg font-black rounded-lg py-2 text-xs tracking-widest disabled:opacity-40"
+                className="w-full bg-neon text-bg font-black rounded-lg py-2 text-xs tracking-widest disabled:opacity-60"
               >
                 {saving ? "BOOKING…" : "BOOK SESSION"}
               </button>
