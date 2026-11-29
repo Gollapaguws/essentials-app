@@ -14,7 +14,6 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { AccountMailService } from "../account-mail/account-mail.service";
 import { ArtistsService, statementMonth } from "../artists/artists.service";
 import { geocodeAddress, homeTravel } from "../common/geo";
-import { escapeHtml } from "../common/html";
 import { bankRows, invoiceDocument } from "../common/brand-document";
 import { renderInvoiceEmail } from "../common/invoice-email";
 import type { JwtUser } from "../common/roles.guard";
