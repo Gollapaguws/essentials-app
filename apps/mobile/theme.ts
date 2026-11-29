@@ -21,7 +21,8 @@ export const paper = {
   neon: "#7d5f10",
   text: "#191512",
   muted: "#6b6152",
-  faint: "#8b8172",
+  /** Darkened from #8b8172, which measured 3.29:1 on paper. */
+  faint: "#736959",
   ok: "#3f6b2a",
   warn: "#7a5606",
   alert: "#8f2b1f",

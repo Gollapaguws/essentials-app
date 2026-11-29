@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createTransport, type Transporter } from "nodemailer";
-import { escapeHtml } from "../common/html";
+import { emailDocument } from "../common/brand-document";
 
 /**
  * Transactional account notices. These are service messages about the account
@@ -126,18 +126,7 @@ export function renderAccountNotice(
     "This is a service message about your ESSENTIALS account. It is not a newsletter and no subscription is involved.";
 
   const text = [...paragraphs, footer].join("\n\n");
-  const html = `<!doctype html>
-<html>
-  <body style="margin:0;padding:24px;background:#0b0b0c;font-family:Helvetica,Arial,sans-serif;color:#e9e2d0">
-    <div style="max-width:520px;margin:0 auto">
-      <p style="margin:0 0 24px;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#c99533">ESSENTIALS</p>
-      ${paragraphs
-        .map((paragraph) => `<p style="margin:0 0 16px;line-height:1.6">${escapeHtml(paragraph)}</p>`)
-        .join("\n      ")}
-      <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#8d8677">${escapeHtml(footer)}</p>
-    </div>
-  </body>
-</html>`;
+  const html = emailDocument({ paragraphs, footer });
 
   return { subject, text, html };
 }
