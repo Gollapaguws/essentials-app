@@ -202,8 +202,13 @@ export class LiveService implements OnModuleDestroy {
       broadcaster: this.broadcaster,
       // A browser Go Live is published to MediaMTX, whose HLS is proxied at
       // /live-hls/. An admin restream still renders its own /hls/stream.m3u8.
+      // MediaMTX answers the bare multivariant URL with a 302 to the same path
+      // on its own port, and nginx turns that into an absolute :8443 redirect
+      // with a duplicate Access-Control-Allow-Origin, which browsers reject as
+      // a CORS error. Asking for the playlist with cookieCheck=1 skips the
+      // redirect and keeps every request on the site origin.
       hls: live
-        ? `https://sonus.essentialsedm.com/live-hls/${RTSP_PATH}/index.m3u8`
+        ? `https://sonus.essentialsedm.com/live-hls/${RTSP_PATH}/index.m3u8?cookieCheck=1`
         : this.sourceUrl
           ? "https://sonus.essentialsedm.com/hls/stream.m3u8"
           : null,
