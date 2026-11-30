@@ -26,7 +26,9 @@
  *
  * Env: API_URL (default http://127.0.0.1:4000/api), SUPABASE_URL
  * (default http://127.0.0.1:54321), SITE_URL (dashboard origin, enables the
- * recovery checks), WEB_URL (dashboard base, defaults to SITE_URL + /dashboard),
+ * recovery checks), LIVE_URL (public origin for the live HLS check, defaults to
+ * SITE_URL or the non-local API origin), WEB_URL (dashboard base, defaults to
+ * SITE_URL + /dashboard),
  * plus DATABASE_URL,
  * SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY (falls back to the service
  * role key for the password grant) — all read from .env when not exported.
@@ -63,6 +65,20 @@ const APIKEY = process.env.SUPABASE_ANON_KEY ?? SERVICE_KEY;
 const READ_ONLY = process.argv.includes("--read-only");
 const SITE = (process.env.SITE_URL ?? "").replace(/\/+$/, "");
 const WEB = (process.env.WEB_URL ?? (SITE ? `${SITE}/dashboard` : "")).replace(/\/+$/, "");
+// The live HLS proxy only exists behind nginx, so a local API URL has no
+// public origin to test. Deriving it from API_URL keeps the deploy gate working
+// from the script's existing `API_URL=https://.../api npm run smoke` invocation.
+const LIVE = (() => {
+  const explicit = (process.env.LIVE_URL ?? SITE).replace(/\/+$/, "");
+  if (explicit) return explicit;
+  try {
+    const api = new URL(API);
+    if (["localhost", "127.0.0.1", "::1"].includes(api.hostname)) return "";
+    return api.origin;
+  } catch {
+    return "";
+  }
+})();
 
 const email = `smoke-${Date.now()}@example.test`;
 const password = `${randomUUID()}Aa1!`;
@@ -293,6 +309,79 @@ async function checkDashboardAssets() {
   }
 }
 
+/**
+ * MediaMTX answers the bare multivariant playlist with a 302 to its cookie
+ * check. nginx must keep that redirect on the public origin and must not append
+ * a second Access-Control-Allow-Origin: a :8443 redirect, or two CORS values,
+ * makes hls.js reject the manifest and the live player stays black.
+ */
+async function checkLiveHls() {
+  if (!LIVE) {
+    skip("live HLS stays on the public origin", "LIVE_URL/SITE_URL not set and API_URL is local");
+    return;
+  }
+
+  const master = `${LIVE}/live-hls/essentials/index.m3u8`;
+  const origin = new URL(master).origin;
+  const cors = (res) =>
+    (res.headers.get("access-control-allow-origin") ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+  const get = (url) =>
+    fetch(url, {
+      redirect: "manual",
+      headers: { Origin: origin },
+      signal: AbortSignal.timeout(10_000),
+    });
+
+  let res = await get(master);
+  check("live HLS sends one CORS origin", cors(res).length <= 1, {
+    status: res.status,
+    origins: cors(res),
+  });
+
+  let finalUrl = master;
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers.get("location");
+    let target = null;
+    try {
+      target = location ? new URL(location, master) : null;
+    } catch {
+      target = null;
+    }
+    check("live HLS redirect stays on the public origin", target?.origin === origin, {
+      status: res.status,
+      location,
+    });
+    if (!target || target.origin !== origin) return;
+
+    finalUrl = target.toString();
+    res = await get(finalUrl);
+    check("live HLS followed URL sends one CORS origin", cors(res).length <= 1, {
+      status: res.status,
+      origins: cors(res),
+    });
+  }
+
+  if (res.status === 404) {
+    skip("live HLS master playlist is served", "the stream is offline (404)");
+    return;
+  }
+
+  const body = await res.text();
+  check(
+    "live HLS master playlist is served",
+    res.status === 200 && body.trimStart().startsWith("#EXTM3U"),
+    {
+      url: finalUrl,
+      status: res.status,
+      bytes: body.length,
+      type: res.headers.get("content-type"),
+    },
+  );
+}
+
 async function main() {
   if (!SERVICE_KEY || !APIKEY) {
     throw new Error("SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY must be set");
@@ -320,12 +409,15 @@ async function main() {
   // 4. Dashboard chunks (read-only, runs in both modes) --------------------
   await checkDashboardAssets();
 
+  // 5. Live HLS proxy (read-only, runs in both modes) ----------------------
+  await checkLiveHls();
+
   if (READ_ONLY) {
     console.log("\nRead-only: skipping auth and door-pass checks.");
     return;
   }
 
-  // 5. Auth --------------------------------------------------------------
+  // 6. Auth --------------------------------------------------------------
   let authUserId = null;
   let token = null;
   let eventId = null;

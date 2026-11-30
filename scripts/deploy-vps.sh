@@ -38,6 +38,20 @@ scripts/deploy-console.sh
 (cd apps/site && npm run build)
 rsync -a apps/site/dist/ /var/www/essentialsedm/
 
+# The public vhost is repo-managed, so a rebuilt host cannot fall back to the
+# old /live-hls/ proxy that redirected to the internal :8443 port and sent two
+# Access-Control-Allow-Origin values. Certbot owns the certificate files; only
+# install the vhost once they exist, or nginx -t would fail on a fresh host.
+if [ -f /etc/letsencrypt/live/essentialsedm.com/fullchain.pem ]; then
+  install -m 0644 deploy/nginx-essentialsedm.conf /etc/nginx/sites-available/essentialsedm
+  install -m 0644 deploy/nginx-security-headers.conf /etc/nginx/snippets/essentials-security-headers.conf
+  ln -sfn /etc/nginx/sites-available/essentialsedm /etc/nginx/sites-enabled/essentialsedm
+  nginx -t
+  systemctl reload nginx
+else
+  echo "nginx vhost: skipped (TLS certificate not issued yet)"
+fi
+
 systemctl restart essentials-api
 sleep 6
 systemctl is-active essentials-api essentials-web
