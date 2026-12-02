@@ -11,6 +11,7 @@ import type { JwtUser } from "../common/roles.guard";
 jest.mock("@essentials/db", () => ({
   prisma: {
     event: { findUnique: jest.fn() },
+    doorBooking: { findFirst: jest.fn() },
     guestList: { findUnique: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     doorLog: { create: jest.fn() },
   },
@@ -20,6 +21,7 @@ jest.mock("@essentials/db", () => ({
 
 const db = prisma as unknown as {
   event: { findUnique: jest.Mock };
+  doorBooking: { findFirst: jest.Mock };
   guestList: { findUnique: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
   doorLog: { create: jest.Mock };
 };
@@ -39,6 +41,7 @@ const service = () =>
 function guest(over: Record<string, unknown> = {}) {
   return {
     id: "guest-1",
+    eventId: "event-1",
     userId: "user-1",
     headcount: 2,
     status: "attending",
@@ -46,7 +49,9 @@ function guest(over: Record<string, unknown> = {}) {
     qrCode: "EL:event-1:user-1:sig",
     user: { name: "Nomsa", email: "nomsa@example.com", avatar: null },
     event: {
+      id: "event-1",
       promoterId: "promoter-1",
+      orgId: null,
       venueId: "venue-1",
       venue: { managerId: "venue-1" },
     },
@@ -60,6 +65,7 @@ beforeEach(() => {
     promoterId: "promoter-1",
     venue: { managerId: "venue-1" },
   });
+  db.doorBooking.findFirst.mockReset().mockResolvedValue(null);
   db.guestList.findUnique.mockReset().mockResolvedValue(guest());
   db.guestList.findMany.mockReset().mockResolvedValue([guest()]);
   db.guestList.findFirst.mockReset().mockResolvedValue(guest());
@@ -90,7 +96,9 @@ describe("EventsService.checkIn", () => {
     .digest("hex")
     .slice(0, 24)}`;
 
-  it("lets door staff scan a guest in for any night", async () => {
+  it("lets door staff scan a guest in for the night they are booked on", async () => {
+    db.doorBooking.findFirst.mockResolvedValue({ id: "booking-1" });
+
     const result = await service().checkIn(token, {
       sub: "door-1",
       email: "d@example.com",
@@ -99,6 +107,18 @@ describe("EventsService.checkIn", () => {
 
     expect(result).toMatchObject({ result: "ok", guest: "Nomsa", headcount: 2 });
     expect(db.guestList.update).toHaveBeenCalled();
+    expect(db.doorBooking.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { eventId: "event-1", status: { not: "cancelled" }, profile: { userId: "door-1" } },
+      }),
+    );
+  });
+
+  it("refuses door staff who hold no shift on the night", async () => {
+    await expect(
+      service().checkIn(token, { sub: "door-1", email: "d@example.com", role: "door" }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(db.guestList.update).not.toHaveBeenCalled();
   });
 
   it("still refuses a guest who scans their own pass", async () => {
@@ -152,6 +172,7 @@ describe("EventsService.checkInGuest", () => {
 
   it("lets door staff check a guest in and search the list", async () => {
     const door = { sub: "door-1", email: "d@example.com", role: "door" } as JwtUser;
+    db.doorBooking.findFirst.mockResolvedValue({ id: "booking-1" });
 
     await service().checkInGuest(door, "event-1", "guest-1");
     const rows = await service().guestList(door, "event-1", "nom");

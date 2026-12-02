@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-ZA">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -13,26 +13,47 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="ESSENTIALS × SONUS" />
-    <meta name="application-name" content="ESSENTIALS × SONUS" />
+    <meta name="apple-mobile-web-app-title" content="SONUS" />
+    <meta name="application-name" content="SONUS" />
     <link rel="manifest" href="/manifest.json" />
-    <meta name="description" content="ESSENTIALS × SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor." />
-    <meta property="og:title" content="ESSENTIALS × SONUS — Music Events" />
-    <meta property="og:description" content="All sound. No filler. Warehouse parties, club nights and open-format sessions across South Africa." />
+    <!-- The home page's metadata. NO <link rel="canonical"> or og:url here: this
+         single HTML file is also what nginx serves for every client route, so a
+         static canonical would claim /events/<id> and /djs/<id> are the home
+         page. src/lib/share.js sets the real canonical, og:url and per-page tags
+         on mount; these defaults are what a non-JS unfurler sees, and they
+         describe the front page, which is what this file is for. -->
+    <meta name="description" content="SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor." />
+    <meta property="og:title" content="SONUS — Underground Music Events in South Africa" />
+    <meta property="og:description" content="SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor." />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="ESSENTIALS × SONUS" />
-    <meta property="og:url" content="https://sonus.essentialsedm.com/" />
+    <meta property="og:site_name" content="SONUS" />
     <!-- Replaced per page by src/lib/share.js; this is the brand card a crawler
          gets before any JavaScript runs. -->
     <meta property="og:image" content="https://sonus.essentialsedm.com/og-default.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="SONUS — underground music events across South Africa" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ESSENTIALS × SONUS — Music Events" />
-    <meta name="twitter:description" content="All sound. No filler. Warehouse parties, club nights and open-format sessions across South Africa." />
+    <meta name="twitter:title" content="SONUS — Underground Music Events in South Africa" />
+    <meta name="twitter:description" content="SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor." />
     <meta name="twitter:image" content="https://sonus.essentialsedm.com/og-default.png" />
-    <link rel="canonical" href="https://sonus.essentialsedm.com/" />
-    <title>ESSENTIALS × SONUS — Music Events</title>
+    <meta name="twitter:image:alt" content="SONUS — underground music events across South Africa" />
+    <title>SONUS — Underground Music Events in South Africa</title>
+    <!-- Who runs the site. The live lineup is added as Event structured data by
+         the front page once it has loaded (src/lib/share.js). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "SONUS",
+        "alternateName": "ESSENTIALS × SONUS",
+        "url": "https://sonus.essentialsedm.com/",
+        "logo": "https://sonus.essentialsedm.com/icon-512.png",
+        "description": "A South African music events collective: warehouse parties, club nights and open-format sessions.",
+        "email": "bookings@essentials.co.za",
+        "areaServed": "ZA"
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

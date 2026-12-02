@@ -5,6 +5,30 @@
       "package": "picomatch",
       "severity": "high",
       "reason": "No patched release exists; 4.0.7 is the latest version."
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-6g55-p6wh-862q",
+      "package": "postcss",
+      "severity": "high",
+      "reason": "Next 15.5.29 pins postcss 8.4.31; no 15.x release carries a patched copy and npm overrides do not replace it. Build-time only (processes repository CSS, not user input). Fixed by a Next 16 major upgrade."
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-r28c-9q8g-f849",
+      "package": "postcss",
+      "severity": "high",
+      "reason": "Same nested postcss 8.4.31 inside Next 15.5.29; fixed only by the Next 16 major upgrade."
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-qx2v-qp2m-jg93",
+      "package": "postcss",
+      "severity": "moderate",
+      "reason": "Same nested postcss 8.4.31 inside Next 15.5.29; fixed only by the Next 16 major upgrade."
+    },
+    {
+      "url": "https://github.com/advisories/GHSA-fxqj-rqcc-2cmp",
+      "package": "postcss",
+      "severity": "moderate",
+      "reason": "Same nested postcss 8.4.31 inside Next 15.5.29; fixed only by the Next 16 major upgrade."
     }
   ]
 }

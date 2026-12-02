@@ -4,6 +4,7 @@ import type { JwtUser } from "../common/roles.guard";
 import type { Response } from "express";
 import { buildSlots } from "./slots";
 import { loadNightArc } from "./night-arc";
+import { canManageEvent, eventScope } from "../common/org-scope";
 
 /** Phase 4.5 promoter QoL: event cloning, guest-list export, capacity pacing. */
 @Injectable()
@@ -204,11 +205,7 @@ export class EventToolsService {
       where: {
         status: { in: ["approved", "live"] },
         date: { gte: new Date() },
-        ...(user.role === "admin"
-          ? {}
-          : user.orgId
-            ? { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] }
-            : { promoterId: user.sub }),
+        ...(user.role === "admin" ? {} : eventScope(user)),
       },
       include: { _count: { select: { guestLists: true } } },
       orderBy: { date: "asc" },
@@ -218,9 +215,7 @@ export class EventToolsService {
       const previous = await prisma.event.findFirst({
         where: {
           date: { lt: e.date },
-          ...(e.orgId
-            ? { OR: [{ orgId: e.orgId }, { promoterId: e.promoterId }] }
-            : { promoterId: e.promoterId }),
+          ...(e.orgId ? { orgId: e.orgId } : { promoterId: e.promoterId }),
         },
         include: { _count: { select: { guestLists: true } } },
         orderBy: { date: "desc" },
@@ -240,9 +235,8 @@ export class EventToolsService {
     return results;
   }
 
-  /** A workspace is shared; the creator is still the fallback for legacy rows. */
+  /** A workspace is shared; a legacy row is still editable by its creator. */
   private canEdit(event: Pick<Event, "promoterId" | "orgId">, user: JwtUser) {
-    if (user.role === "admin") return true;
-    return event.promoterId === user.sub || Boolean(event.orgId && event.orgId === user.orgId);
+    return canManageEvent(user, event);
   }
 }

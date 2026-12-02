@@ -34,6 +34,8 @@ if (!process.env.NEXT_PUBLIC_API_URL && process.env.NODE_ENV === "production") {
 // as JavaScript.
 const nextConfig = {
   reactStrictMode: true,
+  // Do not advertise the framework and version on every dashboard response.
+  poweredByHeader: false,
   basePath,
   // Stamped into every page at build time. An open tab compares it with the
   // build the server is serving and offers a reload, so a deploy cannot leave a

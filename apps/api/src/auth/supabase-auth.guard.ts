@@ -3,7 +3,7 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
-  Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
@@ -21,8 +21,6 @@ export const MFA_REQUIRED_ROLES: ReadonlySet<Role> = new Set<Role>(["promoter", 
 
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
-  private readonly logger = new Logger(SupabaseAuthGuard.name);
-
   constructor(
     private readonly tokens: SupabaseTokenService,
     private readonly authUsers: AuthUserService,
@@ -90,13 +88,15 @@ export class SupabaseAuthGuard implements CanActivate {
     }
 
     // The workspace this request acts in. A client may select one with
-    // `x-org-id`; the service accepts it only when the account is a member, and
-    // otherwise falls back to the account's own workspace. A membership lookup
-    // failure must not turn sign-in into an outage: features then fall back to
-    // their original owner-based scoping.
+    // `x-org-id`; the service accepts it only when the account is a member.
+    //
+    // Fail closed. This used to swallow a membership-lookup failure and leave
+    // `orgId` null, which pushed feature services onto their legacy
+    // owner-based scoping — a database wobble must never widen what a request
+    // can read. An account that needs a workspace and has none is refused.
     const orgHeader = req.headers?.["x-org-id"];
     const requestedOrg = Array.isArray(orgHeader) ? orgHeader[0] : orgHeader;
-    let orgId: string | null = null;
+    let orgId: string | null;
     try {
       orgId = await this.platform.activeOrgId(
         identity.id,
@@ -104,17 +104,14 @@ export class SupabaseAuthGuard implements CanActivate {
         session.email,
         typeof requestedOrg === "string" ? requestedOrg.trim() || undefined : undefined,
       );
-    } catch (e) {
-      this.logger.warn(`organisation context unavailable: ${(e as Error).message}`);
+    } catch {
+      throw new ServiceUnavailableException({
+        code: "WORKSPACE_UNAVAILABLE",
+        message: "Could not resolve your workspace. Try again.",
+      });
     }
 
-    // Every controller treats `sub` as the Prisma User id (owners, promoterId,
-    // guestList.userId...). Keep the Supabase uid available as `authUid`.
-    // Sessions are owned by Supabase (short-lived JWTs verified above); the
-    // AuthUserService cache below only holds id/role for 60s and is invalidated
-    // on role changes, so it is not a session store and must not be cleared per
-    // request — that would turn every authenticated call into a DB lookup.
-    req.user = {
+    const user = {
       ...session,
       sub: identity.id,
       id: identity.id,
@@ -124,6 +121,24 @@ export class SupabaseAuthGuard implements CanActivate {
       mustResetPassword: identity.mustResetPassword,
       mfaDisabled: identity.mfaDisabled,
     };
+
+    // A promoter, venue manager or admin without a workspace would fall back to
+    // the legacy owner predicate. Refuse instead, and only after the request has
+    // been resolved so door and guest accounts keep their person-level access.
+    if ((role === "promoter" || role === "venue_manager" || role === "admin") && !orgId) {
+      throw new ServiceUnavailableException({
+        code: "WORKSPACE_REQUIRED",
+        message: "This account has no workspace. Contact an administrator.",
+      });
+    }
+
+    // Every controller treats `sub` as the Prisma User id (owners, promoterId,
+    // guestList.userId...). Keep the Supabase uid available as `authUid`.
+    // Sessions are owned by Supabase (short-lived JWTs verified above); the
+    // AuthUserService cache below only holds id/role for 60s and is invalidated
+    // on role changes, so it is not a session store and must not be cleared per
+    // request — that would turn every authenticated call into a DB lookup.
+    req.user = user;
     return true;
   }
 }

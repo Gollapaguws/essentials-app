@@ -8,8 +8,14 @@ import { LoyaltyService } from "../loyalty/loyalty.service";
 import { DjBookingService } from "../artists/dj-booking.service";
 import { VenuesService } from "../venues/venues.service";
 import { buildSlots, normalizePlan, SLOT_PHASES } from "./slots";
-import { loadNightArc, normalizeNightArc, parseNightArc } from "./night-arc";
+import { canPlanNightArc, loadNightArc, normalizeNightArc, parseNightArc } from "./night-arc";
 import { pageArgs, parsePaging, type Paging } from "../common/paging";
+import {
+  canManageEvent,
+  doorEventScope,
+  eventScope,
+  isDoorStaffOnEvent,
+} from "../common/org-scope";
 
 export interface EventUpdateInput {
   title?: string;
@@ -129,12 +135,21 @@ export class EventsService {
     const going = event._count.guestLists;
     // Event detail is readable by every signed-in account (the mobile feed is
     // visible to DJs and staff too). Only guests and admins can RSVP, and only
-    // people who run this night get the guest list.
+    // people who run this night get the guest list and the money.
     const canRsvp = user.role === "guest" || user.role === "admin";
     const myRsvp = canRsvp ? event.guestLists.find((g) => g.userId === user.sub) ?? null : null;
-    const canManage = this.canManage(event.promoterId, event.venue.managerId, user, event.orgId);
+    const canManage = canManageEvent(user, event);
+    // An unannounced or cancelled night is not public yet: knowing its id must
+    // not reveal the lineup, venue or fees before it is approved.
+    if (!canManage && event.status !== EventStatus.approved && event.status !== EventStatus.live) {
+      throw new NotFoundException("Event not found");
+    }
+    // Fees and the budget are another company's commercial data: a DJ or door
+    // host at a different workspace must not read them off the event page.
+    const { budget, djFeePerHour, doorFee, revenueSplitPromoterPct, ...visible } = event;
     return {
-      ...event,
+      ...visible,
+      ...(canManage ? { budget, djFeePerHour, doorFee, revenueSplitPromoterPct } : {}),
       going,
       headcount: `${going}/${event.capacity} going`,
       spotsLeft: Math.max(0, event.capacity - going),
@@ -245,12 +260,11 @@ export class EventsService {
       include: { event: { include: { venue: true } }, user: { select: { name: true } } },
     });
     if (!entry) return { result: "invalid" as const };
+    // Door staff may only scan at a night they hold a shift on; the door role on
+    // its own used to unlock every event's guest list on the platform.
     if (
-      entry.event.promoterId !== user.sub &&
-      entry.event.venue.managerId !== user.sub &&
-      !(entry.event.orgId && entry.event.orgId === user.orgId) &&
-      user.role !== "admin" &&
-      user.role !== "door"
+      !canManageEvent(user, entry.event) &&
+      !(user.role === "door" && (await isDoorStaffOnEvent(user.sub, entry.eventId)))
     ) {
       throw new ForbiddenException("Not your event");
     }
@@ -277,7 +291,7 @@ export class EventsService {
       include: { venue: { select: { managerId: true } } },
     });
     if (!event) throw new NotFoundException("Event not found");
-    this.assertCanManage(event.promoterId, event.venue.managerId, user, event.orgId);
+    await this.assertCanManage(event, user);
 
     const rows = await prisma.guestList.findMany({
       where: {
@@ -319,7 +333,7 @@ export class EventsService {
       },
     });
     if (!entry) throw new NotFoundException("Guest not on this list");
-    this.assertCanManage(entry.event.promoterId, entry.event.venue.managerId, user, entry.event.orgId);
+    await this.assertCanManage(entry.event, user);
 
     if (entry.status === "checked_in") return { result: "duplicate" as const, guest: entry.user.name };
     await prisma.guestList.update({
@@ -393,8 +407,8 @@ export class EventsService {
 
   /** The promoter's own night arc, or the platform default until they save one. */
   async nightArc(user: JwtUser) {
-    if (user.role !== "promoter" && user.role !== "admin") {
-      throw new ForbiddenException("Promoters only");
+    if (!canPlanNightArc(user)) {
+      throw new ForbiddenException("Night arc settings are limited to the SONUS promoter and admins");
     }
     const arc = await prisma.promoterNightArc.findUnique({ where: { promoterId: user.sub } });
     return {
@@ -406,8 +420,8 @@ export class EventsService {
 
   /** Save the arc future slot plans are tagged with. Existing slots keep their tags. */
   async saveNightArc(user: JwtUser, phases: unknown) {
-    if (user.role !== "promoter" && user.role !== "admin") {
-      throw new ForbiddenException("Promoters only");
+    if (!canPlanNightArc(user)) {
+      throw new ForbiddenException("Night arc settings are limited to the SONUS promoter and admins");
     }
     const normalized = normalizeNightArc(phases);
     await prisma.promoterNightArc.upsert({
@@ -427,7 +441,7 @@ export class EventsService {
   }) {
     const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
     if (!event) throw new NotFoundException("Event not found");
-    this.assertCanManage(event.promoterId, event.venue.managerId, user, event.orgId);
+    await this.assertCanManage(event, user);
 
     const plan = normalizePlan(data);
     if (!plan) throw new BadRequestException("Slot count, slot length and start time are required");
@@ -505,7 +519,7 @@ export class EventsService {
   async setSlotFee(user: JwtUser, eventId: string, slotId: string, fee: number) {
     const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
     if (!event) throw new NotFoundException("Event not found");
-    this.assertCanManage(event.promoterId, event.venue.managerId, user, event.orgId);
+    await this.assertCanManage(event, user);
     if (!Number.isInteger(fee) || fee <= 0) throw new BadRequestException("A slot fee must be a positive amount");
 
     const slot = await prisma.eventSlot.findUnique({ where: { id: slotId } });
@@ -533,7 +547,7 @@ export class EventsService {
   async update(user: JwtUser, eventId: string, input: EventUpdateInput) {
     const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
     if (!event) throw new NotFoundException("Event not found");
-    this.assertCanManage(event.promoterId, event.venue.managerId, user, event.orgId);
+    await this.assertCanManage(event, user);
 
     if (input.status !== undefined && user.role !== "admin") {
       throw new ForbiddenException("Only an admin can set an event's status directly");
@@ -696,18 +710,21 @@ export class EventsService {
     ) {
       throw new ForbiddenException("Promoters only");
     }
-    // Door staff run the list for whichever night they are working, so they see
-    // every event that can be at the door rather than one promoter's catalogue.
+    // Door staff see only the nights they are working: a door login at one
+    // company must never list another company's catalogue, fees or guest lists.
     const where: Prisma.EventWhereInput =
       user.role === "admin"
         ? {}
         : user.role === "door"
-          ? { status: { in: [EventStatus.approved, EventStatus.live, EventStatus.completed] } }
+          ? {
+              AND: [
+                doorEventScope(user),
+                { status: { in: [EventStatus.approved, EventStatus.live, EventStatus.completed] } },
+              ],
+            }
           : user.role === "venue_manager"
             ? { venue: { managerId: user.sub } }
-            : user.orgId
-              ? { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] }
-              : { promoterId: user.sub };
+            : eventScope(user);
     const events = await prisma.event.findMany({
       where,
       include: {
@@ -781,9 +798,7 @@ export class EventsService {
         ? {}
         : user.role === "venue_manager"
           ? { venue: { managerId: user.sub } }
-          : user.orgId
-            ? { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] }
-            : { promoterId: user.sub }),
+          : eventScope(user)),
     };
     const events = await prisma.event.findMany({
       where,
@@ -850,29 +865,17 @@ export class EventsService {
     };
   }
 
-  private canManage(
-    promoterId: string,
-    venueManagerId: string | null | undefined,
+  private async assertCanManage(
+    event: {
+      id: string;
+      promoterId: string;
+      orgId: string | null;
+      venue?: { managerId: string | null } | null;
+    },
     user: JwtUser,
-    orgId?: string | null,
   ) {
-    if (user.role === "admin") return true;
-    // A workspace is shared: anyone in the same organisation may manage its
-    // nights, even if another member created this one.
-    if (user.role === "promoter" && (user.sub === promoterId || (orgId && orgId === user.orgId))) {
-      return true;
-    }
-    if (user.role === "venue_manager" && venueManagerId === user.sub) return true;
-    // Door staff work the guest list and check-in for the night they are on.
-    return user.role === "door";
-  }
-
-  private assertCanManage(
-    promoterId: string,
-    venueManagerId: string | null | undefined,
-    user: JwtUser,
-    orgId?: string | null,
-  ) {
-    if (!this.canManage(promoterId, venueManagerId, user, orgId)) throw new ForbiddenException();
+    if (canManageEvent(user, event)) return;
+    if (user.role === "door" && (await isDoorStaffOnEvent(user.sub, event.id))) return;
+    throw new ForbiddenException("Not your event");
   }
 }

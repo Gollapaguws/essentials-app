@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
-import { setPageMeta, shareImage } from "@/lib/share";
-import { API_BASE } from "@/lib/apiBase";
+import { setPageMeta, setRobots, setStructuredData, shareImage } from "@/lib/share";
+import { API_BASE, SITE_URL } from "@/lib/apiBase";
 
 const API_URL = API_BASE;
 
@@ -50,6 +50,9 @@ export default function EventDetail() {
   useEffect(() => {
     if (state === "missing") {
       setPageMeta({ title: "Night not found", path: "/events" });
+      // The server answers 200 for this client route, so the only way to keep a
+      // dead ticketed link out of the index is to say so here.
+      setRobots("noindex,follow");
       return;
     }
     if (!event) return;
@@ -59,8 +62,35 @@ export default function EventDetail() {
         .filter(Boolean)
         .join(" · "),
       image: shareImage(API_URL, "event", event.id),
+      imageAlt: `${event.title} at ${event.venue?.name ?? "SONUS"}`,
       path: `/events/${event.id}`,
       type: "article",
+    });
+    // Event rich results need the real start time and place, which only this
+    // page has. Performer names come along so Google can match the lineup.
+    setStructuredData({
+      "@context": "https://schema.org",
+      "@type": "Event",
+      name: event.title,
+      startDate: new Date(event.date).toISOString(),
+      eventStatus: "https://schema.org/EventScheduled",
+      eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+      description: event.description ?? undefined,
+      url: `${SITE_URL}/events/${event.id}`,
+      image: shareImage(API_URL, "event", event.id),
+      location: {
+        "@type": "Place",
+        name: event.venue?.name,
+        address: event.venue?.address ?? undefined,
+      },
+      performer: (event.artists ?? []).map((artist) => ({
+        "@type": "MusicGroup",
+        name: artist.name,
+      })),
+      organizer: { "@type": "Organization", name: "SONUS", url: SITE_URL },
+      offers: event.ticketUrl
+        ? { "@type": "Offer", url: event.ticketUrl, availability: "https://schema.org/InStock" }
+        : undefined,
     });
   }, [event, state]);
 

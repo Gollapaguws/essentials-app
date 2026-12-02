@@ -15,6 +15,8 @@ import { storeImage } from "../common/media-storage";
 import { geocodeAddress, haversineKm, homeTravel } from "../common/geo";
 import { AccountMailService } from "../account-mail/account-mail.service";
 import type { JwtUser } from "../common/roles.guard";
+import { bookingScope, eventScope } from "../common/org-scope";
+import { csvCell } from "../common/csv";
 
 export { MAX_PROFILE_IMAGE_BYTES, PROFILE_IMAGE_EXTENSIONS } from "../common/media-storage";
 
@@ -155,6 +157,9 @@ export class ArtistsService {
       include: {
         user: { select: { name: true, email: true } },
         bookings: {
+          // Only the caller's workspace: a DJ's fee and history at another
+          // promoter's night is that promoter's commercial data.
+          where: bookingScope(user),
           orderBy: { startAt: "desc" },
           include: {
             event: {
@@ -241,12 +246,14 @@ export class ArtistsService {
    * Promoter roster: every DJ with the terms they book on (travel rate) and the
    * gigs they are already confirmed for, so an application can be judged in context.
    */
-  async roster() {
+  async roster(user: JwtUser) {
     const profiles = await prisma.artistProfile.findMany({
       include: {
         user: { select: { name: true, email: true } },
         bookings: {
-          where: { status: ArtistBookingStatus.confirmed },
+          // A promoter's roster only shows lineups they booked, never another
+          // workspace's confirmed nights.
+          where: { status: ArtistBookingStatus.confirmed, ...bookingScope(user) },
           orderBy: { startAt: "asc" },
           include: {
             event: { select: { title: true, date: true, venue: { select: { name: true } } } },
@@ -576,7 +583,9 @@ export class ArtistsService {
   async settlements(user: JwtUser) {
     if (user.role !== "promoter" && user.role !== "admin") throw new ForbiddenException("Promoters only");
     const events = await prisma.event.findMany({
-      where: user.role === "admin" ? {} : { promoterId: user.sub },
+      // The workspace the promoter is acting in, not the nights they happen to
+      // own: a colleague's settlement must appear, and another workspace's must not.
+      where: user.role === "admin" ? {} : eventScope(user),
       select: {
         id: true,
         title: true,
@@ -766,7 +775,7 @@ export class ArtistsService {
     const bookings = await prisma.artistBooking.findMany({
       where: {
         status: { in: ["confirmed", "completed"] },
-        ...(user.role === "admin" ? {} : { event: { promoterId: user.sub } }),
+        ...bookingScope(user),
       },
       select: {
         id: true,
@@ -898,7 +907,7 @@ export class ArtistsService {
 
     if (user.role === "promoter") {
       const onNights = await prisma.artistBooking.findFirst({
-        where: { artistId, event: { promoterId: user.sub } },
+        where: { artistId, event: eventScope(user) },
         select: { id: true },
       });
       if (!onNights) throw new ForbiddenException("That DJ has no gigs at your nights");
@@ -909,7 +918,7 @@ export class ArtistsService {
         artistId,
         status: { in: ["confirmed", "completed"] },
         startAt: { gte: range.start, lt: range.end },
-        ...(user.role === "promoter" ? { event: { promoterId: user.sub } } : {}),
+        ...(user.role === "admin" ? {} : { event: eventScope(user) }),
       },
       select: {
         startAt: true,
@@ -970,7 +979,7 @@ export class ArtistsService {
     const range = month ? statementMonth(month) : statementMonth(new Date().toISOString().slice(0, 7));
     if (!range) throw new BadRequestException("month must be YYYY-MM");
 
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+
     type Row = {
       artistId: string; date: Date; night: string; venue: string; dj: string; slot: string;
       fee: number; travel: number; invoiceNumber: string; invoiceStatus: string; invoiced: number; paid: number;
@@ -981,7 +990,7 @@ export class ArtistsService {
       }
       if (user.role === "promoter") {
         const onNights = await prisma.artistBooking.findFirst({
-          where: { artistId, event: { promoterId: user.sub } },
+          where: { artistId, event: eventScope(user) },
           select: { id: true },
         });
         if (!onNights) throw new ForbiddenException("That DJ has no gigs at your nights");
@@ -1023,7 +1032,7 @@ export class ArtistsService {
       const events = await prisma.event.findMany({
         where: {
           date: { gte: range.start, lt: range.end },
-          ...(user.role === "admin" ? {} : { promoterId: user.sub }),
+          ...(user.role === "admin" ? {} : eventScope(user)),
         },
         select: {
           title: true,
@@ -1073,14 +1082,14 @@ export class ArtistsService {
       ...rows.map((r) =>
         [
           r.date.toISOString().slice(0, 10),
-          esc(r.night),
-          esc(r.venue),
-          esc(r.dj),
-          esc(r.slot),
+          csvCell(r.night),
+          csvCell(r.venue),
+          csvCell(r.dj),
+          csvCell(r.slot),
           r.fee,
           r.travel,
-          esc(r.invoiceNumber),
-          esc(r.invoiceStatus),
+          csvCell(r.invoiceNumber),
+          csvCell(r.invoiceStatus),
           r.invoiced,
           r.paid,
         ].join(","),

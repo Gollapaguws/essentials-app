@@ -2,11 +2,15 @@ import { SITE_URL } from "@/lib/apiBase";
 
 const SITE = SITE_URL;
 
+// Keep these in step with index.html — that file is what a crawler or an
+// unfurler sees before any JavaScript runs, and this is what the browser shows
+// afterwards. Two different titles for the same page split the brand signal.
 const DEFAULTS = {
-  title: "SONUS — Music Events",
+  title: "SONUS — Underground Music Events in South Africa",
   description:
     "SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor.",
   image: `${SITE}/og-default.png`,
+  imageAlt: "SONUS — underground music events across South Africa",
   path: "/",
 };
 
@@ -36,38 +40,76 @@ function upsertCanonical(href) {
 /**
  * Per-page title and share metadata.
  *
- * This is a client-rendered SPA, so crawlers that execute JavaScript (Google,
- * and every social unfurler we care about reads the served HTML) need the tags to
- * be real elements in <head>, not just a document.title assignment. Call it on
- * mount of every route: a stale event title is worse than a generic one, so the
- * default is applied whenever no page claims the route.
+ * This is a client-rendered SPA: Google executes the JavaScript and sees these
+ * tags, while a social unfurler only reads the served HTML (index.html's
+ * front-page defaults). So the tags have to be real elements in <head>, not just
+ * a document.title assignment. Call it on mount of every route: a stale event
+ * title is worse than a generic one, so the default is applied whenever no page
+ * claims the route.
  *
- * @param {{ title?: string, description?: string, image?: string, path?: string, type?: string }} [meta]
+ * @param {{ title?: string, description?: string, image?: string, imageAlt?: string, path?: string, type?: string }} [meta]
  */
-export function setPageMeta({ title, description, image, path, type = "website" } = {}) {
+export function setPageMeta({ title, description, image, imageAlt, path, type = "website" } = {}) {
   const resolved = {
     title: title ? `${limit(title, 70)} · SONUS` : DEFAULTS.title,
     description: limit(description || DEFAULTS.description, 200),
     image: image || DEFAULTS.image,
+    imageAlt: imageAlt || DEFAULTS.imageAlt,
     url: `${SITE}${path ?? DEFAULTS.path}`,
   };
 
   document.title = resolved.title;
   upsertMeta("name", "description", resolved.description);
+  // Every route starts indexable again; the environments that must not be
+  // indexed (an unknown path, a night that no longer exists) opt out after.
+  upsertMeta("name", "robots", "index,follow");
+  // Structured data belongs to the route that described it. Drop it on every
+  // navigation and let that route add its own below.
+  setStructuredData(null);
 
   upsertMeta("property", "og:site_name", "SONUS");
   upsertMeta("property", "og:type", type);
   upsertMeta("property", "og:title", resolved.title);
   upsertMeta("property", "og:description", resolved.description);
   upsertMeta("property", "og:image", resolved.image);
+  upsertMeta("property", "og:image:alt", resolved.imageAlt);
   upsertMeta("property", "og:url", resolved.url);
 
   upsertMeta("name", "twitter:card", "summary_large_image");
   upsertMeta("name", "twitter:title", resolved.title);
   upsertMeta("name", "twitter:description", resolved.description);
   upsertMeta("name", "twitter:image", resolved.image);
+  upsertMeta("name", "twitter:image:alt", resolved.imageAlt);
 
   upsertCanonical(resolved.url);
+}
+
+/**
+ * Route-level structured data (schema.org JSON-LD).
+ *
+ * Google builds Event rich results from the rendered DOM, so this is injected
+ * like the rest of the per-page metadata. Passing null removes it, which every
+ * route does when it has nothing to describe — a stale event on a different
+ * page is worse than none.
+ */
+export function setStructuredData(data) {
+  const id = "sonus-structured-data";
+  document.getElementById(id)?.remove();
+  if (!data) return;
+  const el = document.createElement("script");
+  el.type = "application/ld+json";
+  el.id = id;
+  el.textContent = JSON.stringify(data);
+  document.head.appendChild(el);
+}
+
+/**
+ * `noindex` is the closest a client-rendered page can get to a real 404: nginx
+ * serves the app shell with a 200 for any unknown path, so without this every
+ * mistyped URL looks like another copy of the front page.
+ */
+export function setRobots(content) {
+  upsertMeta("name", "robots", content);
 }
 
 /** Absolute share-card URL for an event or DJ, served by the API. */

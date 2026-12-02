@@ -15,7 +15,7 @@ export default function LineupStrip({ events = [] }) {
       <div className="noir-strip">
         {hasEvents
           ? events.map((event) => (
-              <article key={event.id} className="noir-frame">
+              <article key={event.eventId ?? event.id ?? event.title} className="noir-frame">
                 <span className="noir-scan" aria-hidden="true" />
                 <span className="noir-frame-date">
                   <span className="noir-card-label">Date</span>
@@ -58,18 +58,20 @@ export default function LineupStrip({ events = [] }) {
                 )}
                 <span className="noir-frame-meta">
                   <span className="noir-micro">Doors {event.doors}</span>
-                  <span className="noir-micro">{event.status}</span>
+                  {event.status && <span className="noir-micro">{event.status}</span>}
                 </span>
-                <a
-                  href={`/events/${event.eventId ?? event.id}`}
+                <Link
+                  to={`/events/${event.eventId ?? event.id}`}
                   className="noir-ticket"
                 >
                   VIEW THE NIGHT
-                </a>
+                </Link>
                 <a
                   href={
                     `mailto:bookings@essentials.co.za?subject=${encodeURIComponent(
-                      `Tickets — ${event.title} (${event.displayDate}, ${event.city})`
+                      // City is optional on a hand-written card; a missing one used
+                      // to put the literal word "undefined" in the mail subject.
+                      `Tickets — ${[event.title, event.displayDate, event.city].filter(Boolean).join(", ")}`
                     )}`
                   }
                   className="noir-ticket-link"

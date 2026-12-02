@@ -1,18 +1,14 @@
 import { Injectable, ForbiddenException } from "@nestjs/common";
 import { prisma, GuestListStatus } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { eventScope } from "../common/org-scope";
 
 @Injectable()
 export class AnalyticsService {
   /** Promoter dashboard overview. All queries scoped to the promoter's events. */
   async overview(user: JwtUser) {
     if (user.role !== "promoter" && user.role !== "admin") throw new ForbiddenException();
-    const promoterFilter =
-      user.role === "admin"
-        ? {}
-        : user.orgId
-          ? { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] }
-          : { promoterId: user.sub };
+    const promoterFilter = eventScope(user);
 
     const events = await prisma.event.findMany({
       where: promoterFilter,
@@ -68,12 +64,7 @@ export class AnalyticsService {
    */
   async pacing(user: JwtUser) {
     if (user.role !== "promoter" && user.role !== "admin") throw new ForbiddenException();
-    const promoterFilter =
-      user.role === "admin"
-        ? {}
-        : user.orgId
-          ? { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] }
-          : { promoterId: user.sub };
+    const promoterFilter = eventScope(user);
 
     const events = await prisma.event.findMany({
       where: promoterFilter,

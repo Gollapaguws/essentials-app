@@ -270,6 +270,8 @@ model Referral {
 model Promotion {
   id          String                @id @default(cuid())
   eventId     String
+  /// The workspace that owns the night. Stamped from the event on create.
+  orgId       String?
   code        String                @unique
   kind        String                @default("discount") // discount | free_entry | bottle_upgrade
   discountPct Int                   @default(0)
@@ -278,10 +280,12 @@ model Promotion {
   active      Boolean               @default(true)
   expiresAt   DateTime?
   event       Event                 @relation(fields: [eventId], references: [id])
+  organisation Organisation?        @relation(fields: [orgId], references: [id], onDelete: SetNull)
   redemptions PromotionRedemption[]
   createdAt   DateTime              @default(now())
 
   @@index([eventId, active])
+  @@index([orgId])
 }
 
 model PromotionRedemption {
@@ -433,6 +437,9 @@ model ArtistBooking {
   appliedAt         DateTime?
   eventId           String
   artistId          String
+  /// The workspace whose night this gig belongs to. Stamped from the event on
+  /// create; nullable so bookings made before workspaces keep working.
+  orgId             String?
   startAt           DateTime
   endAt             DateTime
   setupBufferMin    Int                 @default(60)
@@ -447,10 +454,12 @@ model ArtistBooking {
   event             Event               @relation(fields: [eventId], references: [id])
   slotRef           EventSlot?          @relation(fields: [slotId], references: [id], onDelete: SetNull)
   artist            ArtistProfile       @relation(fields: [artistId], references: [id])
+  organisation      Organisation?       @relation(fields: [orgId], references: [id], onDelete: SetNull)
   routeLegs         BookingRouteLeg[]
   invoice           Invoice?
 
   @@index([slotId])
+  @@index([orgId])
 }
 
 model BookingRouteLeg {
@@ -471,14 +480,19 @@ model Invoice {
   bookingId String?      @unique
   /// Who pays: the venue the gig happened at.
   venueId   String?
+  /// The workspace that owes this invoice. Stamped from the night on create.
+  orgId     String?
   number   String        @unique
   status   InvoiceStatus @default(draft)
   total    Int           @default(0)
   artist   ArtistProfile @relation(fields: [artistId], references: [id])
   booking  ArtistBooking? @relation(fields: [bookingId], references: [id])
   venue    Venue?         @relation(fields: [venueId], references: [id])
+  organisation Organisation? @relation(fields: [orgId], references: [id], onDelete: SetNull)
   items    InvoiceItem[]
   payments Payment[]
+
+  @@index([orgId])
 }
 
 /// Door staff profile: home base for invoice travel, and the bank account the
@@ -536,16 +550,20 @@ model DoorInvoice {
   bookingId     String          @unique
   /// Who pays: the venue the shift happened at.
   venueId       String?
+  /// The workspace that owes this invoice. Stamped from the shift's night.
+  orgId         String?
   number        String          @unique
   status        InvoiceStatus   @default(draft)
   total         Int             @default(0)
   profile       DoorProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
   booking       DoorBooking     @relation(fields: [bookingId], references: [id])
   venue         Venue?          @relation(fields: [venueId], references: [id])
+  organisation  Organisation?   @relation(fields: [orgId], references: [id], onDelete: SetNull)
   items         DoorInvoiceItem[]
   createdAt     DateTime        @default(now())
 
   @@index([profileId])
+  @@index([orgId])
 }
 
 model DoorInvoiceItem {
@@ -654,6 +672,21 @@ model AuthEvent {
   @@index([email])
 }
 
+/// Single-use access codes an admin hands out for admin-provisioned accounts.
+/// The table predates the migration history (it was created with `db push`); it
+/// is declared here so a schema diff can prove there is no drift.
+model Invite {
+  id        String    @id
+  code      String    @unique
+  role      String
+  maxUses   Int       @default(1)
+  uses      Int       @default(0)
+  revoked   Boolean   @default(false)
+  expiresAt DateTime?
+  createdBy String
+  createdAt DateTime  @default(now())
+}
+
 // ===== Simulcast targets (YouTube, TikTok, Mixcloud, Facebook, Instagram, custom) =====
 model StreamTarget {
   id        String   @id @default(cuid())
@@ -662,7 +695,12 @@ model StreamTarget {
   url       String // full RTMP(S) push URL including stream key
   enabled   Boolean  @default(true)
   createdBy String
+  /// The workspace that owns this push destination.
+  orgId     String?
+  organisation Organisation? @relation(fields: [orgId], references: [id], onDelete: SetNull)
   createdAt DateTime @default(now())
+
+  @@index([orgId])
 }
 
 // ===== Social media posting hub =====
@@ -740,6 +778,11 @@ model Organisation {
   events        Event[]
   venues        Venue[]
   socialPosts   SocialPost[]
+  artistBookings ArtistBooking[]
+  invoices      Invoice[]
+  doorInvoices  DoorInvoice[]
+  promotions    Promotion[]
+  streamTargets StreamTarget[]
   subscription  Subscription?
   usageCounters UsageCounter[]
 

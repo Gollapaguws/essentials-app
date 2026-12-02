@@ -2,6 +2,22 @@ import { BadRequestException } from "@nestjs/common";
 import { prisma } from "@essentials/db";
 import { SLOT_PHASES, type SlotPhase } from "./slots";
 
+/**
+ * Night-arc planning belongs to SONUS's own promoter account, not to promoters
+ * in general: only these emails (and admins) may read or save it.
+ */
+export const NIGHT_ARC_PROMOTER_EMAILS: readonly string[] = ["thecurator@essentialsedm.com"];
+
+/** Admins always pass; a promoter must be one of the accounts above. */
+export function canPlanNightArc(user: { role: string; email?: string | null }): boolean {
+  if (user.role === "admin") return true;
+  // The allow-list names promoters. A staff account using one of those addresses
+  // must not inherit the promoter-only setting.
+  if (user.role !== "promoter") return false;
+  const email = user.email?.trim().toLowerCase();
+  return !!email && NIGHT_ARC_PROMOTER_EMAILS.includes(email);
+}
+
 /** Exactly five phases: warm-up, bridge, builder, peak, closer. */
 export const NIGHT_ARC_PHASE_COUNT = 5;
 export const NIGHT_ARC_LIMITS = {

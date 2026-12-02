@@ -18,7 +18,12 @@ const db = prisma as unknown as {
 
 const service = new SearchService();
 
-const as = (role: JwtUser["role"], sub = "user-1"): JwtUser => ({ sub, email: `${role}@example.com`, role });
+const as = (role: JwtUser["role"], sub = "user-1", orgId: string | null = null): JwtUser => ({
+  sub,
+  email: `${role}@example.com`,
+  role,
+  orgId,
+});
 
 beforeEach(() => {
   db.event.findMany.mockReset().mockResolvedValue([]);
@@ -34,17 +39,22 @@ describe("SearchService scoping", () => {
     expect(db.guestList.findMany.mock.calls[0][0].where.event).toEqual({});
   });
 
-  it("keeps a promoter inside their own events", async () => {
-    await service.find(as("promoter", "promo-1"), "vault");
-
-    expect(db.event.findMany.mock.calls[0][0].where.AND[0]).toEqual({ promoterId: "promo-1" });
-  });
-
-  it("gives a venue manager the nights at their rooms as well as their own", async () => {
-    await service.find(as("venue_manager", "vm-1"), "vault");
+  it("keeps a promoter inside the active workspace", async () => {
+    await service.find(as("promoter", "promo-1", "org-a"), "vault");
 
     expect(db.event.findMany.mock.calls[0][0].where.AND[0]).toEqual({
-      OR: [{ promoterId: "vm-1" }, { venue: { managerId: "vm-1" } }],
+      OR: [{ orgId: "org-a" }, { orgId: null, promoterId: "promo-1" }],
+    });
+  });
+
+  it("gives a venue manager the nights at their rooms as well as their workspace", async () => {
+    await service.find(as("venue_manager", "vm-1", "org-a"), "vault");
+
+    expect(db.event.findMany.mock.calls[0][0].where.AND[0]).toEqual({
+      OR: [
+        { OR: [{ orgId: "org-a" }, { orgId: null, promoterId: "vm-1" }] },
+        { venue: { managerId: "vm-1" } },
+      ],
     });
   });
 

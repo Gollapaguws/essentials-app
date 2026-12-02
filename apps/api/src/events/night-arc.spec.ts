@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { normalizeNightArc, parseNightArc } from "./night-arc";
+import { canPlanNightArc, normalizeNightArc, parseNightArc } from "./night-arc";
 import { phaseForOffset, SLOT_PHASES } from "./slots";
 
 const phase = (over: Record<string, unknown> = {}) => ({
@@ -8,6 +8,20 @@ const phase = (over: Record<string, unknown> = {}) => ({
   bpmRange: "124–128",
   genres: "Minimal",
   ...over,
+});
+
+describe("canPlanNightArc", () => {
+  it("allows the SONUS promoter account and admins", () => {
+    expect(canPlanNightArc({ role: "promoter", email: "thecurator@essentialsedm.com" })).toBe(true);
+    expect(canPlanNightArc({ role: "promoter", email: " TheCurator@EssentialsEDM.com " })).toBe(true);
+    expect(canPlanNightArc({ role: "admin", email: "admin@essentialsedm.com" })).toBe(true);
+  });
+
+  it("refuses every other account", () => {
+    expect(canPlanNightArc({ role: "promoter", email: "renohorn1@gmail.com" })).toBe(false);
+    expect(canPlanNightArc({ role: "promoter" })).toBe(false);
+    expect(canPlanNightArc({ role: "venue_manager", email: "thecurator@essentialsedm.com" })).toBe(false);
+  });
 });
 
 describe("normalizeNightArc", () => {

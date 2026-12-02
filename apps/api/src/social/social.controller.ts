@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
 import { Auth, CurrentUser } from "../common/auth.decorator";
 import type { JwtUser } from "../common/roles.guard";
+import { canManageSocialPost, requireWorkspace, socialPostScope } from "../common/org-scope";
 import { prisma } from "@essentials/db";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard";
 import { SocialPublishService, autoPublishPlatforms, COMPOSER_LINKS, MANUAL_PLATFORMS, type Platform } from "./social-publish.service";
@@ -10,7 +11,15 @@ import { BillingService } from "../billing/billing.service";
 import { EntitlementsService } from "../billing/entitlements.service";
 import { RequiresEntitlement } from "../billing/entitlement.decorator";
 import { ConfigService } from "@nestjs/config";
-import { IsArray, IsOptional, IsString, MaxLength } from "class-validator";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsISO8601,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from "class-validator";
 
 class GenerateDto {
   @IsString() @MaxLength(500) topic!: string;
@@ -23,6 +32,39 @@ class GenerateDto {
 
 class PublishDto {
   @IsOptional() @IsArray() platforms?: string[];
+}
+
+/** Platforms a post may target; anything else is refused before it is stored. */
+const POST_PLATFORMS = [
+  "x",
+  "telegram",
+  "discord",
+  "facebook",
+  "youtube",
+  "tiktok",
+  "instagram",
+  "mixcloud",
+  "webhook",
+] as const;
+
+class CreatePostDto {
+  @IsString()
+  @MaxLength(5000)
+  content!: string;
+
+  @IsArray()
+  @ArrayMaxSize(POST_PLATFORMS.length)
+  @IsIn(POST_PLATFORMS, { each: true })
+  platforms!: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  mediaUrl?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  scheduledAt?: string;
 }
 
 @Controller("social")
@@ -67,11 +109,13 @@ export class SocialController {
   @RequiresEntitlement("social.publishes")
   async create(
     @CurrentUser() user: JwtUser,
-    @Body() dto: { content: string; platforms: string[]; mediaUrl?: string; scheduledAt?: string },
+    @Body() dto: CreatePostDto,
   ) {
+    // Every post belongs to a workspace; an unowned post would be visible to its
+    // creator in every workspace they join.
     const post = await prisma.socialPost.create({
       data: {
-        orgId: user.orgId ?? null,
+        orgId: requireWorkspace(user),
         content: dto.content,
         platforms: dto.platforms,
         mediaUrl: dto.mediaUrl ?? null,
@@ -102,11 +146,7 @@ export class SocialController {
   async publishNow(@Param("id") id: string, @CurrentUser() user: JwtUser, @Body() dto: PublishDto) {
     const post = await prisma.socialPost.findUnique({ where: { id } });
     if (!post) return { ok: false };
-    if (
-      user.role !== "admin" &&
-      post.createdBy !== user.sub &&
-      !(post.orgId && post.orgId === user.orgId)
-    ) {
+    if (!canManageSocialPost(user, post)) {
       throw new ForbiddenException("Not your post");
     }
     const platforms = (dto.platforms ?? post.platforms) as Parameters<typeof this.scheduler.publishNow>[2];
@@ -134,12 +174,7 @@ export class SocialController {
     return prisma.socialPost.findMany({
       // Admins keep platform-wide visibility. A promoter sees their workspace's
       // calendar, plus anything they themselves created before workspaces existed.
-      where:
-        user.role === "admin"
-          ? undefined
-          : user.orgId
-            ? { OR: [{ orgId: user.orgId }, { createdBy: user.sub }] }
-            : { createdBy: user.sub },
+      where: user.role === "admin" ? undefined : socialPostScope(user),
       orderBy: { createdAt: "desc" },
       take: 50,
     });

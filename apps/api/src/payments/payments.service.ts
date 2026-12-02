@@ -29,7 +29,9 @@ export class PaymentsService {
       include: { artist: { include: { user: true } }, payments: true },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    const isOwner = invoice.artist.user.email === user.email || invoice.artist.userId === user.sub;
+    // The account id is the identity. Matching on the email address let a
+    // recycled or re-invited address reach an invoice that was never theirs.
+    const isOwner = invoice.artist.userId === user.sub;
     if (!isOwner && user.role !== "admin") throw new ForbiddenException("Not your invoice");
     if (invoice.status === InvoiceStatus.paid) throw new BadRequestException("Invoice already paid");
 

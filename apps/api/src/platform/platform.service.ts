@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { ArtistBookingStatus, EventStatus, prisma, type Role } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { eventScope, venueScope } from "../common/org-scope";
 
 export interface OrganisationSummary {
   id: string;
@@ -135,12 +136,8 @@ export class PlatformService {
     }
 
     const orgId = user.orgId ?? null;
-    const eventScope = orgId
-      ? { OR: [{ orgId }, { promoterId: user.sub }] }
-      : { promoterId: user.sub };
-    const venueScope = orgId
-      ? { OR: [{ orgId }, { managerId: user.sub }] }
-      : { managerId: user.sub };
+    const eventsWhere = eventScope(user);
+    const venuesWhere = venueScope(user);
 
     const [organisation, venues, events, eventsWithSlots, confirmedBookings] = await Promise.all([
       orgId
@@ -149,12 +146,12 @@ export class PlatformService {
             select: { id: true, name: true, slug: true },
           })
         : null,
-      prisma.venue.count({ where: venueScope }),
-      prisma.event.count({ where: eventScope }),
+      prisma.venue.count({ where: venuesWhere }),
+      prisma.event.count({ where: eventsWhere }),
       prisma.event.count({
         where: {
           AND: [
-            eventScope,
+            eventsWhere,
             { slots: { some: {} }, status: { not: EventStatus.cancelled } },
           ],
         },
@@ -162,7 +159,7 @@ export class PlatformService {
       prisma.artistBooking.count({
         where: {
           status: { in: [ArtistBookingStatus.confirmed, ArtistBookingStatus.completed] },
-          event: eventScope,
+          event: eventsWhere,
         },
       }),
     ]);
@@ -272,6 +269,28 @@ export class PlatformService {
         joinedAt: row.createdAt,
       })),
     };
+  }
+
+  /**
+   * Keep memberships mirroring the account's platform role after a role change.
+   *
+   * The role on a membership is what the members list reports and what
+   * `addMember` refuses to contradict, so a demoted promoter must not keep
+   * advertising themselves as a promoter of a workspace they no longer staff.
+   *
+   * Memberships are updated, never deleted: a promoter demoted to guest and then
+   * promoted back has to land in the workspace they already built rather than a
+   * fresh empty one, or their events would be orphaned.
+   */
+  async syncRole(userId: string, email: string, role: Role, organisationName?: string): Promise<void> {
+    await prisma.membership.updateMany({ where: { userId }, data: { role } });
+    this.invalidate(userId);
+
+    // A workspace role also needs a workspace to act in; attachNewUser is a
+    // no-op when the account already has the right one.
+    if (role === "promoter" || role === "admin" || role === "venue_manager" || role === "door") {
+      await this.attachNewUser(userId, email, role, organisationName);
+    }
   }
 
   /**

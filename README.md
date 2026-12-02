@@ -12,6 +12,10 @@ overview, the public pitch and the DJ booking/invoicing flow.
 Planning the platform/commercial build (organisations, subscriptions,
 allowances, Viewing Room)? See [`docs/sonus-platform-plan.md`](docs/sonus-platform-plan.md).
 
+Bringing other promoter companies on as tenants (isolation, workspace switching,
+onboarding, per-company public pages)? See
+[`docs/saas-multi-tenant-plan.md`](docs/saas-multi-tenant-plan.md).
+
 ## Stack
 - `apps/mobile` — Expo guest app: onboarding (email link or Google → invite code → profile), events
   feed with live headcount, RSVP/waitlist, QR door pass, loyalty counter

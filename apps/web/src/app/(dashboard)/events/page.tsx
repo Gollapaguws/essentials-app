@@ -193,7 +193,9 @@ export default function EventManager() {
   // The API's PATCH /events/:id allowlist is open to the night's promoter and venue.
   const canEditEvents =
     isAdmin || me?.user.role === "promoter" || me?.user.role === "venue_manager";
-  // Promoters shape the arc their own slot plans are tagged with.
+  // Promoters shape the arc their own slot plans are tagged with, but the API
+  // only serves it to the SONUS promoter account and admins. A 403 means this
+  // promoter has no arc panel, so the section renders only once the fetch lands.
   const canEditArc = isAdmin || me?.user.role === "promoter";
   const arcSource = useResource<NightArcResponse>(canEditArc ? "/events/night-arc" : null);
   const [arc, setArc] = useState<ArcPhase[] | null>(null);
@@ -587,7 +589,7 @@ export default function EventManager() {
         </section>
       )}
 
-      {canEditArc && arc && (
+      {arcSource.data && arc && (
         <section className="console-panel console-panel-body space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-sm font-bold text-neon uppercase tracking-wider">Night arc</h2>

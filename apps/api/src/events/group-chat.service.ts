@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { canManageEvent } from "../common/org-scope";
 
 /** One message is a line in a busy room, not an announcement. */
 export const MAX_MESSAGE_LENGTH = 500;
@@ -28,12 +29,12 @@ export class GroupChatService {
   private async assertMember(user: JwtUser, eventId: string) {
     const event = await prisma.event.findUnique({
       where: { id: eventId },
-      select: { promoterId: true, venue: { select: { managerId: true } } },
+      select: { promoterId: true, orgId: true, venue: { select: { managerId: true } } },
     });
     if (!event) throw new NotFoundException("Event not found");
-    if (user.role === "admin") return;
-    if (user.role === "promoter" && event.promoterId === user.sub) return;
-    if (user.role === "venue_manager" && event.venue.managerId === user.sub) return;
+    // Everyone who runs the night has the room: the whole workspace, not just
+    // the colleague whose name is on the row.
+    if (canManageEvent(user, event)) return;
 
     const entry = await prisma.guestList.findFirst({
       where: { eventId, userId: user.sub, status: { in: ["attending", "checked_in"] } },

@@ -99,10 +99,14 @@ describe("InvoicesService.received", () => {
     const rows = await service().received(promoter);
 
     expect(db.invoice.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { booking: { event: { promoterId: "promoter-1" } } } }),
+      expect.objectContaining({
+        where: { orgId: null, booking: { event: { promoterId: "promoter-1" } } },
+      }),
     );
     expect(db.doorInvoice.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { booking: { event: { promoterId: "promoter-1" } } } }),
+      expect.objectContaining({
+        where: { orgId: null, booking: { event: { promoterId: "promoter-1" } } },
+      }),
     );
     expect(rows.map((row) => row.kind)).toEqual(["door", "artist"]);
     expect(rows[0]).toMatchObject({
@@ -117,6 +121,21 @@ describe("InvoicesService.received", () => {
       total: 750,
       items: [{ label: "Deep End — 1.5h performance", amount: 750 }],
     });
+  });
+
+  it("scopes a workspace member to that workspace's invoices", async () => {
+    await service().received({ ...promoter, orgId: "org-a" });
+
+    expect(db.invoice.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [
+            { orgId: "org-a" },
+            { orgId: null, booking: { event: { promoterId: "promoter-1" } } },
+          ],
+        },
+      }),
+    );
   });
 
   it("gives an admin every invoice on the platform", async () => {

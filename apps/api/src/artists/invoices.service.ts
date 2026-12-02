@@ -14,6 +14,7 @@ import { AccountMailService } from "../account-mail/account-mail.service";
 import { randomBytes } from "crypto";
 import { escapeHtml } from "../common/html";
 import { renderInvoiceEmail } from "../common/invoice-email";
+import { canManageInvoice, doorInvoiceScope, invoiceScope } from "../common/org-scope";
 
 /** The fields a venue needs to pay the DJ directly. Account type is optional. */
 const REQUIRED_BANK_FIELDS = [
@@ -167,6 +168,7 @@ export class InvoicesService {
         artistId: profile.id,
         bookingId: booking.id,
         venueId: booking.event.venueId,
+        orgId: booking.event.orgId,
         number,
         status: InvoiceStatus.sent,
         total: booking.performanceFee,
@@ -182,10 +184,9 @@ export class InvoicesService {
    * whole platform.
    */
   async received(user: JwtUser): Promise<ReceivedInvoiceRow[]> {
-    const isAdmin = user.role === "admin";
     const [dj, door] = await Promise.all([
       prisma.invoice.findMany({
-        where: isAdmin ? {} : { booking: { event: { promoterId: user.sub } } },
+        where: invoiceScope(user),
         include: {
           items: { select: { label: true, amount: true } },
           artist: { select: { stageName: true, user: { select: { email: true } } } },
@@ -200,7 +201,7 @@ export class InvoicesService {
         orderBy: { id: "desc" },
       }),
       prisma.doorInvoice.findMany({
-        where: isAdmin ? {} : { booking: { event: { promoterId: user.sub } } },
+        where: doorInvoiceScope(user),
         include: {
           items: { select: { label: true, amount: true } },
           profile: { select: { user: { select: { name: true, email: true } } } },
@@ -490,6 +491,7 @@ ${context}
       where: { id: invoiceId },
       select: {
         id: true,
+        orgId: true,
         number: true,
         status: true,
         total: true,
@@ -498,7 +500,7 @@ ${context}
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    if (user.role !== "admin" && invoice.booking?.event.promoterId !== user.sub) {
+    if (!canManageInvoice(user, invoice)) {
       throw new ForbiddenException("Not your event");
     }
     if (invoice.status === "paid") return { ok: true, status: "paid", idempotent: true };
@@ -547,7 +549,7 @@ ${context}
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    if (user.role !== "admin" && invoice.booking?.event.promoterId !== user.sub) {
+    if (!canManageInvoice(user, invoice)) {
       throw new ForbiddenException("Not your event");
     }
 
@@ -591,7 +593,7 @@ ${context}
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    const promoterOwns = user.role === "promoter" && invoice.booking?.event.promoterId === user.sub;
+    const promoterOwns = canManageInvoice(user, invoice);
     if (user.role !== "admin" && invoice.artist.user.email !== user.email && !promoterOwns) {
       throw new ForbiddenException();
     }

@@ -180,7 +180,13 @@ export class LiveController {
   @Auth("admin")
   async addTarget(@CurrentUser() user: JwtUser, @Body() dto: TargetDto) {
     const t = await prisma.streamTarget.create({
-      data: { platform: dto.platform, url: dto.url.trim(), label: dto.label ?? null, createdBy: user.sub },
+      data: {
+        platform: dto.platform,
+        url: dto.url.trim(),
+        label: dto.label ?? null,
+        createdBy: user.sub,
+        orgId: user.orgId ?? null,
+      },
     });
     return { id: t.id, platform: t.platform, label: t.label, enabled: t.enabled };
   }

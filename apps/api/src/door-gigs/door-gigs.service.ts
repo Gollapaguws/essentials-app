@@ -18,6 +18,8 @@ import { escapeHtml } from "../common/html";
 import { renderInvoiceEmail } from "../common/invoice-email";
 import type { JwtUser } from "../common/roles.guard";
 import { parsePaging, type Paging } from "../common/paging";
+import { canManageEvent, canManageInvoice, eventScope } from "../common/org-scope";
+import { csvCell } from "../common/csv";
 
 /** The fields a venue needs to pay the door host directly. */
 const REQUIRED_BANK_FIELDS = [
@@ -332,7 +334,9 @@ export class DoorGigsService {
     const bookings = await prisma.doorBooking.findMany({
       where: {
         ...(eventId ? { eventId } : {}),
-        event: user.role === "admin" ? {} : { promoterId: user.sub },
+        // The active workspace, not personal ownership: a colleague must see the
+        // queue, and acting elsewhere must not surface this workspace's rows.
+        event: user.role === "admin" ? {} : eventScope(user),
       },
       include: {
         profile: { include: { user: { select: { name: true, email: true } } } },
@@ -417,12 +421,16 @@ export class DoorGigsService {
     const booking = await prisma.doorBooking.findUnique({
       where: { id: bookingId },
       include: {
-        event: { select: { id: true, title: true, date: true, budget: true, promoterId: true } },
+        event: {
+          select: { id: true, title: true, date: true, budget: true, promoterId: true, orgId: true },
+        },
         profile: { include: { user: { select: { id: true, email: true } } } },
       },
     });
     if (!booking) throw new NotFoundException("Door application not found");
-    if (user.role !== "admin" && booking.event.promoterId !== user.sub) {
+    // A workspace is shared: a colleague acting in it may decide, while a row
+    // that belongs to another workspace stays out of reach.
+    if (!canManageEvent(user, booking.event)) {
       throw new ForbiddenException("Not your event");
     }
     if (booking.status !== "pending") {
@@ -480,6 +488,7 @@ export class DoorGigsService {
             title: true,
             date: true,
             promoterId: true,
+            orgId: true,
             venue: { select: { name: true, managerId: true } },
           },
         },
@@ -488,10 +497,7 @@ export class DoorGigsService {
     });
     if (!booking) throw new NotFoundException("Door booking not found");
 
-    const isOwner = booking.event.promoterId === user.sub;
-    const isVenueManager =
-      user.role === "venue_manager" && booking.event.venue.managerId === user.sub;
-    if (user.role !== "admin" && !isOwner && !isVenueManager) {
+    if (!canManageEvent(user, booking.event)) {
       throw new ForbiddenException("Not your event");
     }
     if (booking.status === "completed") return booking;
@@ -587,6 +593,7 @@ export class DoorGigsService {
         profileId: profile.id,
         bookingId: booking.id,
         venueId: booking.event.venueId,
+        orgId: booking.event.orgId,
         number,
         status: "sent",
         total: booking.fee,
@@ -685,7 +692,7 @@ export class DoorGigsService {
     const bookings = await prisma.doorBooking.findMany({
       where: {
         status: { in: ["confirmed", "completed"] },
-        ...(user.role === "admin" ? {} : { event: { promoterId: user.sub } }),
+        ...(user.role === "admin" ? {} : { event: eventScope(user) }),
       },
       include: {
         profile: { include: { user: { select: { name: true, email: true } } } },
@@ -801,7 +808,7 @@ export class DoorGigsService {
     const range = month ? statementMonth(month) : statementMonth(new Date().toISOString().slice(0, 7));
     if (!range) throw new BadRequestException("month must be YYYY-MM");
 
-    const esc = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+
     const rows: Array<{
       date: Date;
       night: string;
@@ -850,7 +857,7 @@ export class DoorGigsService {
     } else if (user.role === "promoter" || user.role === "admin") {
       if (profileId && user.role === "promoter") {
         const mine = await prisma.doorBooking.findFirst({
-          where: { profileId, event: { promoterId: user.sub } },
+          where: { profileId, event: eventScope(user) },
           select: { id: true },
         });
         if (!mine) throw new ForbiddenException("That host has no shifts at your nights");
@@ -860,7 +867,7 @@ export class DoorGigsService {
           status: { in: ["confirmed", "completed"] },
           event: {
             date: { gte: range.start, lt: range.end },
-            ...(user.role === "admin" ? {} : { promoterId: user.sub }),
+            ...(user.role === "admin" ? {} : eventScope(user)),
           },
           ...(profileId ? { profileId } : {}),
         },
@@ -894,13 +901,13 @@ export class DoorGigsService {
       ...rows.map((row) =>
         [
           row.date.toISOString().slice(0, 10),
-          esc(row.night),
-          esc(row.venue),
-          esc(row.host),
+          csvCell(row.night),
+          csvCell(row.venue),
+          csvCell(row.host),
           row.fee,
           row.travel,
-          esc(row.invoiceNumber),
-          esc(row.invoiceStatus),
+          csvCell(row.invoiceNumber),
+          csvCell(row.invoiceStatus),
           row.invoiced,
           row.paid,
         ].join(","),
@@ -932,6 +939,7 @@ export class DoorGigsService {
       where: { id: invoiceId },
       select: {
         id: true,
+        orgId: true,
         number: true,
         status: true,
         total: true,
@@ -940,7 +948,7 @@ export class DoorGigsService {
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    if (user.role !== "admin" && invoice.booking.event.promoterId !== user.sub) {
+    if (!canManageInvoice(user, invoice)) {
       throw new ForbiddenException("Not your event");
     }
     if (invoice.status === "paid") return { ok: true, status: "paid", idempotent: true };
@@ -986,7 +994,7 @@ export class DoorGigsService {
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    if (user.role !== "admin" && invoice.booking.event.promoterId !== user.sub) {
+    if (!canManageInvoice(user, invoice)) {
       throw new ForbiddenException("Not your event");
     }
 
@@ -1031,7 +1039,7 @@ export class DoorGigsService {
       },
     });
     if (!invoice) throw new NotFoundException("Invoice not found");
-    const promoterOwns = user.role === "promoter" && invoice.booking.event.promoterId === user.sub;
+    const promoterOwns = canManageInvoice(user, invoice);
     if (user.role !== "admin" && invoice.profile.user.email !== user.email && !promoterOwns) {
       throw new ForbiddenException();
     }

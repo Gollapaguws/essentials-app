@@ -1,16 +1,19 @@
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useSiteContent } from "@/lib/useSiteContent";
+import { SITE_URL } from "@/lib/apiBase";
 
 import SiteNav from "@/components/SiteNav";
 import HeroCinema from "@/components/HeroCinema";
 import LineupStrip from "@/components/LineupStrip";
 import DjShowcase from "@/components/DjShowcase";
 import ManifestoQuote from "@/components/ManifestoQuote";
-import LivePanel from "@/components/LivePanel";
-import LiveChat from "@/components/LiveChat";
+// The room box and its chat pull hls.js and a websocket client behind them.
+// Neither is needed to paint the poster, so they load after it.
+const LivePanel = lazy(() => import("@/components/LivePanel"));
+const LiveChat = lazy(() => import("@/components/LiveChat"));
 import SiteFooter from "@/components/SiteFooter";
-import { setPageMeta } from "@/lib/share";
+import { setPageMeta, setStructuredData } from "@/lib/share";
 
 export default function Home() {
   const content = useSiteContent();
@@ -19,6 +22,32 @@ export default function Home() {
   useEffect(() => {
     setPageMeta({});
   }, []);
+
+  // The announced nights, in the same order they are on the poster. The cards
+  // carry a formatted date only, so this links to the nights rather than
+  // describing them: a half-filled Event node is worse structured data than
+  // none. The full Event markup (with the real ISO start time) is on the night's
+  // own page.
+  useEffect(() => {
+    const listed = (Array.isArray(content.events) ? content.events : [])
+      .filter((event) => event?.eventId && event?.title)
+      .map((event, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: [event.title, event.venue, event.displayDate].filter(Boolean).join(" · "),
+        url: `${SITE_URL}/events/${event.eventId}`,
+      }));
+    setStructuredData(
+      listed.length
+        ? {
+            "@context": "https://schema.org",
+            "@type": "ItemList",
+            name: "Upcoming SONUS nights",
+            itemListElement: listed,
+          }
+        : null,
+    );
+  }, [content.events]);
 
   // GoTrue sends a failed or cancelled OAuth sign-in to the site root rather
   // than to the callback it was given (?error=access_denied&error_description=…).
@@ -32,8 +61,10 @@ export default function Home() {
       <SiteNav />
       <main>
         <HeroCinema />
-        <LivePanel idleLoop={content.idleLoop} />
-        <LiveChat />
+        <Suspense fallback={null}>
+          <LivePanel idleLoop={content.idleLoop} />
+          <LiveChat />
+        </Suspense>
         <LineupStrip events={content.events} />
         <DjShowcase />
         <ManifestoQuote />

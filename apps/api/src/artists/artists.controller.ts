@@ -86,8 +86,8 @@ export class ArtistsController {
   /** Promoter: the whole DJ roster — profile, travel terms and upcoming gigs. */
   @Get()
   @Auth("promoter", "admin")
-  roster() {
-    return this.artists.roster();
+  roster(@CurrentUser() user: JwtUser) {
+    return this.artists.roster(user);
   }
 
   @Post("me")

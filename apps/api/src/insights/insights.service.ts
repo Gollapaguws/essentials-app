@@ -1,6 +1,7 @@
 import { Injectable, ForbiddenException } from "@nestjs/common";
 import { prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { eventScope } from "../common/org-scope";
 
 /**
  * Phase 4 advanced analytics (excludes multi-promoter onboarding & white-label).
@@ -13,34 +14,39 @@ import type { JwtUser } from "../common/roles.guard";
 export class InsightsService {
   async ltv(user: JwtUser) {
     if (user.role !== "promoter" && user.role !== "admin") throw new ForbiddenException();
-    const promoterFilter =
-      user.role === "admin"
-        ? {}
-        : user.orgId
-          ? { event: { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] } }
-          : { event: { promoterId: user.sub } };
-
-    const guests = await prisma.user.findMany({
-      where: { role: "guest" },
-      include: {
-        guestLists: { where: { ...promoterFilter, status: "checked_in" }, include: { event: { select: { date: true } } } },
+    // Start from the workspace's own check-ins. Querying every guest account and
+    // filtering the relation instead leaked the names and emails of guests who
+    // never visited this workspace (their `visits` was simply zero).
+    const checkins = await prisma.guestList.findMany({
+      where: { event: eventScope(user), status: "checked_in" },
+      select: {
+        user: { select: { id: true, name: true, email: true } },
+        event: { select: { date: true } },
       },
     });
 
     const doorCoverEstimate = 150; // estimated avg cover spend per attended night
-    const rows = guests
-      .map((g) => {
-        const doorSpend = g.guestLists.length * doorCoverEstimate;
-        const firstVisit = g.guestLists.map((gl) => gl.event.date).sort()[0] ?? null;
-        return {
-          userId: g.id,
-          name: g.name,
-          email: g.email,
-          visits: g.guestLists.length,
-          firstVisit,
-          doorSpend,
-          ltv: doorSpend,
-        };
+    const byGuest = new Map<
+      string,
+      { userId: string; name: string | null; email: string; visits: number; firstVisit: Date }
+    >();
+    for (const checkin of checkins) {
+      const row = byGuest.get(checkin.user.id) ?? {
+        userId: checkin.user.id,
+        name: checkin.user.name,
+        email: checkin.user.email,
+        visits: 0,
+        firstVisit: checkin.event.date,
+      };
+      row.visits += 1;
+      if (checkin.event.date < row.firstVisit) row.firstVisit = checkin.event.date;
+      byGuest.set(checkin.user.id, row);
+    }
+
+    const rows = [...byGuest.values()]
+      .map((guest) => {
+        const doorSpend = guest.visits * doorCoverEstimate;
+        return { ...guest, doorSpend, ltv: doorSpend };
       })
       .sort((a, b) => b.ltv - a.ltv);
 
@@ -53,12 +59,7 @@ export class InsightsService {
   /** Monthly cohorts with 6-month retention curve. */
   async cohorts(user: JwtUser) {
     if (user.role !== "promoter" && user.role !== "admin") throw new ForbiddenException();
-    const promoterFilter =
-      user.role === "admin"
-        ? {}
-        : user.orgId
-          ? { event: { OR: [{ orgId: user.orgId }, { promoterId: user.sub }] } }
-          : { event: { promoterId: user.sub } };
+    const promoterFilter = { event: eventScope(user) };
 
     const checkins = await prisma.guestList.findMany({
       where: { ...promoterFilter, status: "checked_in" },

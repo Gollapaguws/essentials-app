@@ -1,18 +1,22 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from "@nestjs/common";
+import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import { prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { assertCanManageEvent, eventScope } from "../common/org-scope";
 
 @Injectable()
 export class PromotionsService {
   async create(user: JwtUser, data: {
     eventId: string; code: string; kind?: string; discountPct?: number; maxUses?: number; expiresAt?: string;
   }) {
-    const event = await prisma.event.findUnique({ where: { id: data.eventId } });
+    const event = await prisma.event.findFirst({
+      where: { id: data.eventId, ...eventScope(user) },
+    });
     if (!event) throw new NotFoundException("Event not found");
-    this.assertCanManage(event, user, "Not your event");
+    assertCanManageEvent(user, event);
     return prisma.promotion.create({
       data: {
         eventId: data.eventId,
+        orgId: event.orgId,
         code: data.code.toUpperCase(),
         kind: data.kind ?? "discount",
         discountPct: data.discountPct ?? 0,
@@ -23,9 +27,11 @@ export class PromotionsService {
   }
 
   async listForEvent(user: JwtUser, eventId: string) {
-    const event = await prisma.event.findUnique({ where: { id: eventId } });
+    const event = await prisma.event.findFirst({
+      where: { id: eventId, ...eventScope(user) },
+    });
     if (!event) throw new NotFoundException("Event not found");
-    this.assertCanManage(event, user);
+    assertCanManageEvent(user, event);
     return prisma.promotion.findMany({
       where: { eventId },
       include: { _count: { select: { redemptions: true } } },
@@ -54,15 +60,4 @@ export class PromotionsService {
     return { redeemed: true, kind: promo.kind, discountPct: promo.discountPct };
   }
 
-  /** Workspace members can run promotions on any of the workspace's nights. */
-  private assertCanManage(
-    event: { promoterId: string; orgId: string | null },
-    user: JwtUser,
-    message?: string,
-  ) {
-    if (user.role === "admin") return;
-    if (event.promoterId === user.sub) return;
-    if (event.orgId && event.orgId === user.orgId) return;
-    throw new ForbiddenException(message);
-  }
 }

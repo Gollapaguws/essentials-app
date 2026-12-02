@@ -15,6 +15,7 @@ usage counters and white-label themes are deliberately not included yet.
 | `Organisation` | A workspace: `name`, unique `slug`, `kind` (`promoter` or `platform`). |
 | `Membership` | `(orgId, userId, role)` — who may act in a workspace. |
 | `Event.orgId`, `Venue.orgId`, `SocialPost.orgId` | Nullable owner workspace. Null means a legacy row, which stays visible to its original owner. |
+| `ArtistBooking.orgId`, `Invoice.orgId`, `DoorInvoice.orgId`, `Promotion.orgId`, `StreamTarget.orgId` | Same rule for money and distribution rows. Stamped from the night on create; `20261201120000_org_scope_finance` backfills existing rows. |
 
 The migration `20261125120000_organisations` backfills every existing promoter
 into `promoter-<userId>`, creates the `sonus` platform workspace for admins and
@@ -32,20 +33,30 @@ staff, and copies memberships for existing `orgId`-less rows.
 4. An admin with no membership gets the `sonus` platform workspace.
 
 The resolved id is available as `user.orgId`. Membership lists are cached for 60
-seconds per process and invalidated when an admin changes membership. A failed
-lookup logs a warning and leaves `orgId` null; feature services then fall back to
-their original owner-based scoping, so a tenancy outage does not lock people out
-of their own events.
+seconds per process and invalidated when an admin changes membership.
+
+Workspace resolution **fails closed**. If the membership lookup errors, or an
+account that needs a workspace has none, the request is refused with
+`WORKSPACE_REQUIRED` / `WORKSPACE_UNAVAILABLE` instead of continuing with a null
+`orgId`.
 
 ## Scoping rules
 
-Services use a **union** of workspace and original owner, not a replacement:
+Isolation lives in one module, `apps/api/src/common/org-scope.ts`. Services do
+not compose their own filters:
 
-- promoter event and budget lists: `orgId = active` OR `promoterId = me`
-- venue management: `orgId = active` OR `managerId = me`
-- social posts: `orgId = active` OR `createdBy = me`
-- analytics and insights: the same promoter/org union
-- event and venue management checks accept a colleague in the same workspace
+- a member's rows are `orgId = active workspace` — not a union with personal
+  ownership;
+- rows that predate workspaces (`orgId = null`) stay reachable only by the person
+  who created them (`promoterId` / `managerId` / `createdBy`), never by another
+  workspace;
+- a row that belongs to a workspace cannot be reached through personal ownership
+  while acting in a different workspace;
+- `admin` is the only global reader, and that is explicit;
+- door staff see only nights they hold a `DoorBooking` on, and can read the guest
+  list and scan only for those nights;
+- event detail hides budget, DJ fee, door fee and revenue split from anyone who
+  does not manage the night;
 - the venue picker still lists every venue: rooms are shared physical places and
   the venue manager, not workspace membership, approves each night
 
@@ -80,8 +91,11 @@ night steps, and the card disappears once a DJ is confirmed.
 
 ## Known limits (next steps)
 
-- One promoter per workspace is the supported case. DJ applications, bookings and
-  notes are still scoped to the individual promoter, not the workspace.
+- Bookings, invoices, door invoices, promotions and stream targets now carry
+  `orgId` and are read through the workspace (with legacy rows still reachable by
+  their creator). Promoter notes on artists and the night arc remain keyed to the
+  individual, so a colleague does not see them yet.
+- A promotion `code` is still unique platform-wide rather than per workspace.
 - `User.role` remains the authorization role and is mirrored on the membership.
   Per-organisation role enforcement is not wired yet.
 - `orgId` is nullable for legacy rows. A follow-up can backfill and make it

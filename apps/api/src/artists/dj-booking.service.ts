@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ForbiddenException, BadRequestException,
 import { ConfigService } from "@nestjs/config";
 import { prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { canManageEvent, eventScope } from "../common/org-scope";
 import { NotificationsService } from "../notifications/notifications.service";
 
 export const SLOTS = ["day", "evening", "late-night"] as const;
@@ -65,7 +66,7 @@ export class DjBookingService {
     const profile = await prisma.artistProfile.findUnique({ where: { userId: user.sub } });
     if (!profile) throw new BadRequestException("Create your artist profile first");
 
-    let event: { id: string; title: string; promoterId: string; date: Date };
+    let event: { id: string; title: string; promoterId: string; date: Date; orgId: string | null };
     let slotLabel: string;
     let slotId: string | null = null;
     let startAt: Date;
@@ -134,6 +135,7 @@ export class DjBookingService {
       data: {
         eventId: event.id,
         artistId: profile.id,
+        orgId: event.orgId,
         slot: slotLabel,
         slotId,
         startAt,
@@ -302,7 +304,9 @@ export class DjBookingService {
       include: { event: true, artist: { include: { user: { select: { id: true, email: true } } } } },
     });
     if (!booking) throw new NotFoundException("Application not found");
-    if (user.role !== "admin" && booking.event.promoterId !== user.sub) throw new ForbiddenException("Not your event");
+    // A workspace is shared: a colleague acting in it may decide, while a row
+    // that belongs to another workspace stays out of reach.
+    if (!canManageEvent(user, booking.event)) throw new ForbiddenException("Not your event");
 
     // Only one DJ can hold a slot, even though many may apply for it.
     if (confirm && booking.slotId) {
@@ -374,12 +378,12 @@ export class DjBookingService {
     const booking = await prisma.artistBooking.findUnique({
       where: { id: bookingId },
       include: {
-        event: { include: { venue: { select: { name: true } } } },
+        event: { include: { venue: { select: { name: true, managerId: true } } } },
         artist: { include: { user: { select: { id: true, email: true } } } },
       },
     });
     if (!booking) throw new NotFoundException("Booking not found");
-    if (user.role !== "admin" && booking.event.promoterId !== user.sub) {
+    if (!canManageEvent(user, booking.event)) {
       throw new ForbiddenException("Not your event");
     }
     if (booking.status !== "confirmed") {
@@ -428,6 +432,7 @@ export class DjBookingService {
       data: {
         eventId: booking.eventId,
         artistId: booking.artistId,
+        orgId: booking.event.orgId,
         slot: slot.label,
         slotId: slot.id,
         startAt: slot.startsAt,
@@ -458,12 +463,12 @@ export class DjBookingService {
     const booking = await prisma.artistBooking.findUnique({
       where: { id: bookingId },
       include: {
-        event: { include: { venue: { select: { name: true } } } },
+        event: { include: { venue: { select: { name: true, managerId: true } } } },
         artist: { include: { user: { select: { id: true, email: true } } } },
       },
     });
     if (!booking) throw new NotFoundException("Booking not found");
-    if (user.role !== "admin" && booking.event.promoterId !== user.sub) {
+    if (!canManageEvent(user, booking.event)) {
       throw new ForbiddenException("Not your event");
     }
     if (booking.status === "completed") {
@@ -574,9 +579,9 @@ export class DjBookingService {
     });
     if (!booking) throw new NotFoundException("Booking not found");
 
-    const isOwner = booking.event.promoterId === user.sub;
-    const isVenueManager = user.role === "venue_manager" && booking.event.venue.managerId === user.sub;
-    if (user.role !== "admin" && !isOwner && !isVenueManager) throw new ForbiddenException("Not your event");
+    // The night's workspace promoters and its venue manager may confirm it, in
+    // whichever workspace they are currently acting.
+    if (!canManageEvent(user, booking.event)) throw new ForbiddenException("Not your event");
 
     if (booking.status === "completed") return booking;
     if (booking.status !== "confirmed") throw new BadRequestException("Only a confirmed gig can be marked complete");
@@ -607,7 +612,9 @@ export class DjBookingService {
     const bookings = await prisma.artistBooking.findMany({
       where: {
         ...(eventId ? { eventId } : {}),
-        event: user.role === "admin" ? {} : { promoterId: user.sub },
+        // The active workspace, not personal ownership: a colleague must see the
+        // queue, and acting elsewhere must not surface this workspace's rows.
+        event: user.role === "admin" ? {} : eventScope(user),
       },
       include: {
         artist: { include: { user: { select: { name: true, email: true } } } },

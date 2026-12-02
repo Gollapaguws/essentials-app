@@ -56,7 +56,9 @@ describe("EventsService.listForPromoter", () => {
     expect(row.slots.map((s) => s.taken)).toEqual([true, true, true, false]);
     expect(row.slots.map((s) => s.confirmed)).toEqual([true, true, false, false]);
     expect(events.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { promoterId: "promoter-1" } }),
+      expect.objectContaining({
+        where: { orgId: null, promoterId: "promoter-1" },
+      }),
     );
   });
 
@@ -81,13 +83,24 @@ describe("EventsService.listForPromoter", () => {
     );
   });
 
-  it("gives door staff every night that has a door open, not one promoter's list", async () => {
+  it("gives door staff only the nights they are booked on", async () => {
     events.findMany.mockResolvedValue([]);
 
     await service().listForPromoter({ sub: "door-1", email: "d@example.com", role: "door" });
 
     expect(events.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { status: { in: ["approved", "live", "completed"] } } }),
+      expect.objectContaining({
+        where: {
+          AND: [
+            {
+              doorBookings: {
+                some: { status: { not: "cancelled" }, profile: { userId: "door-1" } },
+              },
+            },
+            { status: { in: ["approved", "live", "completed"] } },
+          ],
+        },
+      }),
     );
   });
 });

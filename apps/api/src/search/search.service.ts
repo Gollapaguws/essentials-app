@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { prisma } from "@essentials/db";
 import type { Prisma } from "@prisma/client";
 import type { JwtUser } from "../common/roles.guard";
+import { eventScope as workspaceEventScope } from "../common/org-scope";
 
 export interface SearchResults {
   events: { id: string; title: string; date: Date; status: string; venue: string }[];
@@ -21,9 +22,9 @@ export class SearchService {
   private eventScope(user: JwtUser): Prisma.EventWhereInput | null {
     if (user.role === "admin") return {};
     if (user.role === "venue_manager") {
-      return { OR: [{ promoterId: user.sub }, { venue: { managerId: user.sub } }] };
+      return { OR: [workspaceEventScope(user), { venue: { managerId: user.sub } }] };
     }
-    if (user.role === "promoter") return { promoterId: user.sub };
+    if (user.role === "promoter") return workspaceEventScope(user);
     return null;
   }
 

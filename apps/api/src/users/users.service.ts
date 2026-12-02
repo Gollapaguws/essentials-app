@@ -422,17 +422,16 @@ export class UsersService {
       }
     }
 
-    // A promoted promoter needs a workspace before signing in; `attachNewUser`
-    // is a no-op when one already exists. Staff join the platform workspace.
-    if (role === "promoter" || role === "admin" || role === "venue_manager" || role === "door") {
-      await this.platform
-        .attachNewUser(id, existing.email, role, dto.organisationName)
-        .catch((err: unknown) =>
-          this.logger.warn(
-            `organisation not attached for ${existing.email}: ${(err as Error).message}`,
-          ),
-        );
-    }
+    // Role and workspace move together. A promoted promoter needs a workspace
+    // before signing in, and a demoted one must stop being listed as a promoter
+    // of the workspace they belonged to. `syncRole` keeps both in step.
+    await this.platform
+      .syncRole(id, existing.email, role, dto.organisationName)
+      .catch((err: unknown) =>
+        this.logger.warn(
+          `organisation not attached for ${existing.email}: ${(err as Error).message}`,
+        ),
+      );
 
     return shape(await prisma.user.findUniqueOrThrow({ where: { id }, select: USER_SELECT }));
   }

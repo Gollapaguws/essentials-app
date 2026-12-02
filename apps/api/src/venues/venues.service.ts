@@ -5,6 +5,7 @@ import { DjBookingService } from "../artists/dj-booking.service";
 import { ArtistsService } from "../artists/artists.service";
 import { DoorGigsService } from "../door-gigs/door-gigs.service";
 import type { JwtUser } from "../common/roles.guard";
+import { assertCanManageVenue, canManageVenue, venueScope } from "../common/org-scope";
 
 export interface VenueDetailsInput {
   name?: string;
@@ -37,23 +38,15 @@ export class VenuesService {
   private async assertManager(venueId: string, user: JwtUser) {
     const venue = await prisma.venue.findUnique({ where: { id: venueId } });
     if (!venue) throw new NotFoundException("Venue not found");
-    // A room belongs to a workspace, so every member of that workspace can
-    // manage it; `managerId` keeps pre-organisation venues reachable.
-    const sameOrg = Boolean(venue.orgId && venue.orgId === user.orgId);
-    if (user.role !== "admin" && venue.managerId !== user.sub && !sameOrg) {
-      throw new ForbiddenException("Not your venue");
-    }
+    // A room that belongs to a workspace is managed through that workspace, not
+    // through a historical manager id while acting somewhere else.
+    assertCanManageVenue(user, venue);
     return venue;
   }
 
   async myVenues(user: JwtUser) {
     return prisma.venue.findMany({
-      where:
-        user.role === "admin"
-          ? {}
-          : user.orgId
-            ? { OR: [{ orgId: user.orgId }, { managerId: user.sub }] }
-            : { managerId: user.sub },
+      where: venueScope(user),
       include: { _count: { select: { events: true } } },
     });
   }
@@ -161,15 +154,7 @@ export class VenuesService {
     return prisma.event.findMany({
       where: {
         status: EventStatus.pending_venue_approval,
-        ...(user.role === "admin"
-          ? {}
-          : user.orgId
-            ? {
-                venue: {
-                  OR: [{ orgId: user.orgId }, { managerId: user.sub }],
-                },
-              }
-            : { venue: { managerId: user.sub } }),
+        ...(user.role === "admin" ? {} : { venue: venueScope(user) }),
         ...(venueId ? { venueId } : {}),
       },
       include: { venue: { select: { name: true } }, promoter: { select: { name: true } } },
@@ -180,10 +165,7 @@ export class VenuesService {
   async decideEvent(user: JwtUser, eventId: string, approve: boolean) {
     const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
     if (!event) throw new NotFoundException("Event not found");
-    const managesVenue =
-      event.venue.managerId === user.sub ||
-      Boolean(event.venue.orgId && event.venue.orgId === user.orgId);
-    if (user.role !== "admin" && !managesVenue) throw new ForbiddenException();
+    if (!canManageVenue(user, event.venue)) throw new ForbiddenException();
     if (event.status !== EventStatus.pending_venue_approval) throw new BadRequestException("Event is not pending approval");
     const updated = await prisma.event.update({
       where: { id: eventId },

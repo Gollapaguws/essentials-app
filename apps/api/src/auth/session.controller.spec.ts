@@ -5,11 +5,12 @@ import type { DashboardSessionService } from "./dashboard-session.service";
 import type { AgentIdentityService } from "./agent-identity.service";
 import type { AgentContextService } from "./agent-context.service";
 
-/** The controller only uses `get("origin")` for the recovery redirect. */
-const req = (origin?: string) =>
+/** The controller only uses `get("origin")` for the recovery redirect; the guard puts the actor on `user`. */
+const req = (origin?: string, user?: unknown) =>
   ({
     get: (header: string) => (header === "origin" ? origin : undefined),
     protocol: "http",
+    user,
   }) as unknown as Request;
 
 const res = {} as Response;
@@ -92,7 +93,18 @@ describe("SessionController agent identity", () => {
       context,
     });
     expect(agent.sign).toHaveBeenCalledWith("user-1");
-    expect(agentContext.for).toHaveBeenCalledWith("user-1", { mfaEnrolled: false });
+    expect(agentContext.for).toHaveBeenCalledWith("user-1", { mfaEnrolled: false, orgId: null });
+  });
+
+  it("scopes the context to the workspace the request is acting in", async () => {
+    const { controller, agentContext } = build();
+
+    await controller.agentIdentity(req(undefined, { sub: "user-1", orgId: "org-1" }));
+
+    expect(agentContext.for).toHaveBeenCalledWith("user-1", {
+      mfaEnrolled: false,
+      orgId: "org-1",
+    });
   });
 
   it("reports an enrolled authenticator so the agent stops telling them to add one", async () => {
@@ -103,7 +115,7 @@ describe("SessionController agent identity", () => {
 
     await controller.agentIdentity(req());
 
-    expect(agentContext.for).toHaveBeenCalledWith("user-1", { mfaEnrolled: true });
+    expect(agentContext.for).toHaveBeenCalledWith("user-1", { mfaEnrolled: true, orgId: null });
   });
 
   it("still identifies the user when the identity provider cannot list factors", async () => {
@@ -111,7 +123,10 @@ describe("SessionController agent identity", () => {
     sessions.factors.mockRejectedValue(new Error("gotrue down"));
 
     await expect(controller.agentIdentity(req())).resolves.toMatchObject({ userID: "user-1" });
-    expect(agentContext.for).toHaveBeenCalledWith("user-1", { mfaEnrolled: undefined });
+    expect(agentContext.for).toHaveBeenCalledWith("user-1", {
+      mfaEnrolled: undefined,
+      orgId: null,
+    });
   });
 
   it("refuses when no agent secret is configured", async () => {

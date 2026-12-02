@@ -25,6 +25,12 @@ export NEXT_BASE_PATH="${NEXT_BASE_PATH:-/dashboard}"
 npm install --no-audit --no-fund
 npm run generate -w @essentials/db
 npm run migrate:deploy -w @essentials/db
+# Gate: never build or restart the API while a migration is pending or the
+# database no longer matches schema.prisma. A client compiled from the new schema
+# against the old database 500s every query on the new columns, and the process
+# looks healthy until someone opens the page. The systemd unit runs the same
+# check, so manual restarts are gated too.
+node scripts/check-migrations.mjs
 npm run build -w @essentials/db
 # dist/ is not committed, so web would typecheck against a stale client without this.
 npm run build -w @essentials/api-client

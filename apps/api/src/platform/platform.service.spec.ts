@@ -7,6 +7,7 @@ jest.mock("@essentials/db", () => ({
     membership: {
       findMany: jest.fn(),
       upsert: jest.fn(),
+      updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
     organisation: {
@@ -27,6 +28,7 @@ const db = prisma as unknown as {
   membership: {
     findMany: jest.Mock;
     upsert: jest.Mock;
+    updateMany: jest.Mock;
     deleteMany: jest.Mock;
   };
   organisation: {
@@ -57,6 +59,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   db.membership.findMany.mockResolvedValue([]);
   db.membership.upsert.mockImplementation(({ create }: { create: unknown }) => create);
+  db.membership.updateMany.mockResolvedValue({ count: 1 });
   db.membership.deleteMany.mockResolvedValue({ count: 1 });
   db.organisation.findUnique.mockResolvedValue(null);
   db.organisation.findMany.mockResolvedValue([]);
@@ -250,9 +253,11 @@ describe("PlatformService.onboarding", () => {
       steps: { venue: false, event: false, slots: false, lineup: false },
       complete: false,
     });
-    const scope = { OR: [{ orgId: "org-1" }, { promoterId: "user-1" }] };
+    // The workspace plus the account's own legacy rows — never a bare
+    // `promoterId` union, which would follow a dual member into another org.
+    const scope = { OR: [{ orgId: "org-1" }, { orgId: null, promoterId: "user-1" }] };
     expect(db.venue.count).toHaveBeenCalledWith({
-      where: { OR: [{ orgId: "org-1" }, { managerId: "user-1" }] },
+      where: { OR: [{ orgId: "org-1" }, { orgId: null, managerId: "user-1" }] },
     });
     expect(db.event.count).toHaveBeenNthCalledWith(1, { where: scope });
     expect(db.artistBooking.count).toHaveBeenCalledWith({
@@ -396,6 +401,37 @@ describe("PlatformService membership administration", () => {
     );
     await expect(service().removeMember("missing", "user-1")).rejects.toBeInstanceOf(
       NotFoundException,
+    );
+  });
+});
+
+describe("PlatformService role sync", () => {
+  it("rewrites every membership when an account is demoted", async () => {
+    await service().syncRole("user-1", "a@b.c", "guest");
+
+    // A demoted promoter must stop being reported as one, and must not be given
+    // a workspace it cannot use.
+    expect(db.membership.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1" },
+      data: { role: "guest" },
+    });
+    expect(db.membership.upsert).not.toHaveBeenCalled();
+  });
+
+  it("gives a promoted promoter a workspace membership with the new role", async () => {
+    await service().syncRole("user-1", "jane.doe@example.com", "promoter");
+
+    expect(db.membership.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1" },
+      data: { role: "promoter" },
+    });
+    expect(db.membership.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ userId: "user-1", role: "promoter" }),
+      }),
+    );
+    expect(db.organisation.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ name: "jane doe Presents" }) }),
     );
   });
 });

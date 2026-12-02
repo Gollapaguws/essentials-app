@@ -69,15 +69,32 @@ describe("AgentContextService", () => {
     db.event.count.mockResolvedValueOnce(4);
     db.artistBooking.count.mockResolvedValueOnce(7);
 
-    const context = await service().for("promoter-1");
+    const context = await service().for("promoter-1", { orgId: "org-1" });
 
     expect(context.facts).toEqual({ upcoming_events: 4, applications_to_decide: 7 });
     expect(context.summary).toBe(
       "Promoter. 4 upcoming events. 7 DJ applications to decide.",
     );
-    expect(db.event.count).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ promoterId: "promoter-1" }) }),
-    );
+    // The workspace's nights, not only the ones this person happens to own.
+    expect(db.event.count.mock.calls[0][0].where.AND[0]).toEqual({
+      OR: [{ orgId: "org-1" }, { orgId: null, promoterId: "promoter-1" }],
+    });
+    expect(db.artistBooking.count.mock.calls[0][0].where.event).toEqual({
+      OR: [{ orgId: "org-1" }, { orgId: null, promoterId: "promoter-1" }],
+    });
+  });
+
+  it("keeps a promoter without a workspace on their own legacy rows", async () => {
+    db.user.findUnique.mockResolvedValue(user({ role: "promoter" }));
+    db.event.count.mockResolvedValueOnce(0);
+    db.artistBooking.count.mockResolvedValueOnce(0);
+
+    await service().for("promoter-1");
+
+    expect(db.event.count.mock.calls[0][0].where.AND[0]).toEqual({
+      orgId: null,
+      promoterId: "promoter-1",
+    });
   });
 
   it("counts a venue manager's rooms and events waiting on them", async () => {

@@ -20,6 +20,7 @@ import { DashboardSessionService, SESSION_COOKIE } from "./dashboard-session.ser
 import { AgentIdentityService } from "./agent-identity.service";
 import { AgentContextService } from "./agent-context.service";
 import { SupabaseAuthGuard } from "./supabase-auth.guard";
+import type { JwtUser } from "../common/roles.guard";
 import { SkipMfa } from "../common/skip-mfa.decorator";
 import { SkipPasswordReset } from "../common/skip-password-reset.decorator";
 
@@ -151,10 +152,14 @@ export class SessionController {
       throw new ServiceUnavailableException("Support chat identity is not configured.");
     }
     const { row } = await this.sessions.resolve(req);
+    // The guard resolved the workspace for this request; support facts belong to
+    // it, not to whichever account happens to be signed in.
+    const actor = (req as Request & { user?: JwtUser }).user;
     return {
       ...this.agent.sign(row.userId),
       context: await this.agentContext.for(row.userId, {
         mfaEnrolled: await this.mfaEnrolled(req),
+        orgId: actor?.orgId ?? null,
       }),
     };
   }

@@ -1,5 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@essentials/db";
+import type { JwtUser } from "../common/roles.guard";
+import { eventScope } from "../common/org-scope";
 
 /** Yes/no states, written out because the agent reads them as words, not flags. */
 export type AgentState = "yes" | "no" | "unknown" | "not_applicable";
@@ -17,6 +19,11 @@ export interface AgentContext {
 export interface AgentContextOptions {
   /** `undefined` when the identity provider could not be asked. */
   mfaEnrolled?: boolean;
+  /**
+   * The workspace this request acts in. Counts are the workspace's, so a
+   * colleague on the same team sees the same numbers as the owner does.
+   */
+  orgId?: string | null;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -43,7 +50,7 @@ export class AgentContextService {
     });
     const role = user?.role ?? "guest";
     const profileId = user?.artistProfile?.id ?? null;
-    const facts = await this.facts(role, userId, profileId);
+    const facts = await this.facts(role, userId, profileId, options.orgId ?? null);
 
     return {
       role,
@@ -63,6 +70,7 @@ export class AgentContextService {
     role: string,
     userId: string,
     profileId: string | null,
+    orgId: string | null,
   ): Promise<Record<string, number>> {
     const now = new Date();
 
@@ -81,16 +89,28 @@ export class AgentContextService {
     }
 
     if (role === "promoter") {
+      // The workspace the caller is acting in, not the nights they happen to
+      // own: support must not tell a colleague their team has nothing on.
+      const scope = eventScope({
+        sub: userId,
+        email: "",
+        role: "promoter",
+        orgId,
+      } as JwtUser);
       const [events, applications] = await Promise.all([
         prisma.event.count({
           where: {
-            promoterId: userId,
-            date: { gte: now },
-            status: { in: ["approved", "live", "pending_venue_approval"] },
+            AND: [
+              scope,
+              {
+                date: { gte: now },
+                status: { in: ["approved", "live", "pending_venue_approval"] },
+              },
+            ],
           },
         }),
         prisma.artistBooking.count({
-          where: { status: "pending", event: { promoterId: userId } },
+          where: { status: "pending", event: scope },
         }),
       ]);
       return { upcoming_events: events, applications_to_decide: applications };
