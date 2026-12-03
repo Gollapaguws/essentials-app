@@ -20,7 +20,7 @@ onboarding, per-company public pages)? See
 - `apps/mobile` — Expo guest app: onboarding (email link or Google → invite code → profile), events
   feed with live headcount, RSVP/waitlist, QR door pass, loyalty counter
   ("3/5 events — 2 to free entry") + referral link.
-- `apps/web` — Next.js 14 promoter dashboard: Recharts analytics (RSVPs, door vs list,
+- `apps/web` — Next.js 15 promoter dashboard: Recharts analytics (RSVPs, door vs list,
   no-show rate, table revenue per event, revenue per venue), event manager, email engine
   v1 with campaign attribution.
 - `apps/api` — NestJS: Supabase-verified sessions (JWKS) with roles from Prisma

@@ -16,6 +16,7 @@
     "deploy:console": "bash scripts/deploy-console.sh",
     "audit:prod": "node scripts/check-production-audit.mjs",
     "check:no-email": "node scripts/check-no-email-systems.mjs",
+    "check:org-scope": "node scripts/check-org-scope.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",
     "proof:auth": "node scripts/auth-proof.mjs",
     "smoke": "node scripts/smoke.mjs",
