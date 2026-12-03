@@ -29,7 +29,7 @@ function build() {
   const tokens = { verify: jest.fn() };
   const authUsers = { resolveUser: jest.fn() };
   const sessions = { resolve: jest.fn() };
-  const platform = { activeOrgId: jest.fn().mockResolvedValue("org-1") };
+  const platform = { activeOrg: jest.fn().mockResolvedValue({ orgId: "org-1", role: null }) };
   const reflector = { getAllAndOverride: jest.fn() };
   const guard = new SupabaseAuthGuard(
     tokens as unknown as SupabaseTokenService,
@@ -86,6 +86,52 @@ describe("SupabaseAuthGuard", () => {
     expect(req.user).toMatchObject({ sub: "user-1", authUid: "auth-uid-1", role: "artist" });
   });
 
+  it("prefers the membership role for the active workspace", async () => {
+    const g = build();
+    allow(g, { id: "user-1", role: "guest" });
+    g.platform.activeOrg.mockResolvedValue({ orgId: "org-1", role: "promoter" });
+    g.tokens.verify.mockResolvedValue(session({ aal: "aal2" }));
+    const req: TestRequest = { headers: { authorization: "Bearer jwt-1" } };
+
+    await expect(g.guard.canActivate(ctx(req))).resolves.toBe(true);
+
+    expect(req.user).toMatchObject({ role: "promoter", orgId: "org-1" });
+  });
+
+  it("demands MFA when a membership grants a role that needs it", async () => {
+    const g = build();
+    allow(g, { id: "user-1", role: "guest" });
+    g.platform.activeOrg.mockResolvedValue({ orgId: "org-1", role: "venue_manager" });
+    g.tokens.verify.mockResolvedValue(session({ aal: "aal1" }));
+    const req: TestRequest = { headers: { authorization: "Bearer jwt-1" } };
+
+    await expect(g.guard.canActivate(ctx(req))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it("never lets a workspace membership grant the platform admin role", async () => {
+    const g = build();
+    allow(g, { id: "user-1", role: "promoter" });
+    g.platform.activeOrg.mockResolvedValue({ orgId: "org-1", role: "admin" });
+    g.authUsers.resolveUser.mockResolvedValue({ id: "user-1", role: "promoter", mustResetPassword: false });
+    g.tokens.verify.mockResolvedValue(session({ role: "promoter", aal: "aal2" }));
+    const req: TestRequest = { headers: { authorization: "Bearer jwt-1" } };
+
+    await g.guard.canActivate(ctx(req));
+
+    expect(req.user).toMatchObject({ role: "promoter" });
+  });
+
+  it("falls back to the platform role when there is no membership", async () => {
+    const g = build();
+    allow(g, { id: "user-1", role: "artist" });
+    g.platform.activeOrg.mockResolvedValue({ orgId: "org-1", role: null });
+    const req: TestRequest = { headers: { authorization: "Bearer jwt-1" } };
+
+    await g.guard.canActivate(ctx(req));
+
+    expect(req.user).toMatchObject({ role: "artist" });
+  });
+
   it("uses the Prisma role, not the token claim", async () => {
     const g = build();
     allow(g, { id: "user-1", role: "artist" });
@@ -108,7 +154,7 @@ describe("SupabaseAuthGuard", () => {
 
     await expect(g.guard.canActivate(ctx(req))).resolves.toBe(true);
 
-    expect(g.platform.activeOrgId).toHaveBeenCalledWith(
+    expect(g.platform.activeOrg).toHaveBeenCalledWith(
       "user-1",
       "promoter",
       "dj@example.test",

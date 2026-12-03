@@ -1,7 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { TopNav } from "@/components/TopNav";
 import { useAuth } from "@/components/AuthProvider";
+import { api } from "@essentials/api-client";
+import { errorMessage } from "@/lib/errors";
 import { useResource } from "@/hooks/useResource";
 
 interface UsageRow {
@@ -9,6 +12,14 @@ interface UsageRow {
   used: number;
   limit: number | null;
   remaining: number | null;
+  /** An administrator's override replaced the plan's limit. */
+  overridden: boolean;
+}
+
+interface QuotaOverrideRow {
+  metric: string;
+  limit: number;
+  note: string | null;
 }
 
 interface Summary {
@@ -23,6 +34,7 @@ interface Summary {
   plan: { key: string; name: string; priceZar: number; entitlements: Record<string, number> } | null;
   period: { start: string; end: string };
   usage: UsageRow[];
+  overrides: QuotaOverrideRow[];
 }
 
 interface Workspace extends Summary {
@@ -86,7 +98,14 @@ function UsageCell({ rows }: { rows: UsageRow[] }) {
       {rows.map((row) => (
         <div key={row.metric}>
           <div className="flex justify-between gap-3 text-xs">
-            <span className="text-muted">{metricLabel(row.metric)}</span>
+            <span className="text-muted">
+              {metricLabel(row.metric)}
+              {row.overridden && (
+                <span className="ml-1 text-[9px] uppercase tracking-wide border border-line rounded px-1 text-warn">
+                  override
+                </span>
+              )}
+            </span>
             <span className="text-muted font-mono">
               {row.used}
               {row.limit === null ? "" : ` / ${row.limit}`}
@@ -106,10 +125,188 @@ function UsageCell({ rows }: { rows: UsageRow[] }) {
   );
 }
 
+const field = "bg-bg border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-neon";
+
 /**
- * Admin: every workspace's plan, period and counters. Read-only by design —
- * Phase 1 has no checkout, so the screen answers "what is this workspace on and
- * what has it used" and nothing else.
+ * Admin: per-workspace allowance overrides. A plan stays the standard package;
+ * an override is the documented exception for one metric in one workspace, and
+ * the same row the entitlement gate reads, so the screen cannot drift from what
+ * is enforced.
+ */
+function OverridesPanel({
+  workspaces,
+  onChanged,
+}: {
+  workspaces: Workspace[];
+  onChanged: () => void;
+}) {
+  const [orgId, setOrgId] = useState("");
+  const [metric, setMetric] = useState("social.publishes");
+  const [limit, setLimit] = useState("0");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Default to the first workspace, but never overwrite a choice already made.
+  useEffect(() => {
+    if (!orgId && workspaces[0]?.organisation) setOrgId(workspaces[0].organisation.id);
+  }, [orgId, workspaces]);
+
+  const rows = workspaces.flatMap((ws) =>
+    ws.overrides.map((override) => ({ workspace: ws, override })),
+  );
+  const value = Number(limit);
+  const valid = Boolean(orgId && metric.trim()) && Number.isInteger(value) && value >= 0;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.post("/billing/overrides", {
+        orgId,
+        metric: metric.trim(),
+        limit: value,
+        note: note.trim() || undefined,
+      });
+      setNotice(`${metric.trim()} is now capped at ${value} for this workspace.`);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not save the override.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const clear = async (targetOrgId: string, targetMetric: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.del(
+        `/billing/overrides/${encodeURIComponent(targetOrgId)}/${encodeURIComponent(targetMetric)}`,
+      );
+      setNotice(`${targetMetric} is back on the plan's limit.`);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not clear the override.");
+    }
+  };
+
+  return (
+    <section className="space-y-3">
+      <h2 className="text-sm font-black tracking-widest text-muted uppercase">Allowance overrides</h2>
+      <p className="text-muted text-xs max-w-3xl">
+        One metric with its own limit for one workspace. 0 blocks the feature; clearing the override
+        restores the plan&apos;s limit. The entitlement gate reads this row, so a save takes effect on
+        the next request.
+      </p>
+
+      {notice && <p className="text-neon text-sm">{notice}</p>}
+      {error && (
+        <p role="alert" className="text-alert text-sm">
+          {error}
+        </p>
+      )}
+
+      <form onSubmit={save} className="flex flex-wrap items-end gap-3">
+        <label className="text-xs text-muted">
+          Workspace
+          <select className={`${field} mt-1 block min-w-48`} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
+            {workspaces.map((ws) => (
+              <option key={ws.organisation?.id} value={ws.organisation?.id}>
+                {ws.organisation?.name ?? ws.organisation?.slug}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs text-muted">
+          Metric
+          <input
+            className={`${field} mt-1 block w-52`}
+            value={metric}
+            onChange={(e) => setMetric(e.target.value)}
+            placeholder="social.publishes"
+            required
+          />
+        </label>
+        <label className="text-xs text-muted">
+          Limit
+          <input
+            type="number"
+            min={0}
+            step={1}
+            required
+            className={`${field} mt-1 block w-24`}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+          />
+        </label>
+        <label className="text-xs text-muted">
+          Note
+          <input
+            className={`${field} mt-1 block w-56`}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Why this workspace differs"
+          />
+        </label>
+        <button
+          disabled={!valid || saving}
+          className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+        >
+          {saving ? "SAVING…" : "SET OVERRIDE"}
+        </button>
+      </form>
+
+      <div className="border border-line rounded-xl overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-surface text-muted uppercase text-xs">
+            <tr>
+              <th className="text-left px-4 py-3">Workspace</th>
+              <th className="text-left px-4 py-3">Metric</th>
+              <th className="text-right px-4 py-3">Limit</th>
+              <th className="text-left px-4 py-3">Note</th>
+              <th className="text-right px-4 py-3">&nbsp;</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ workspace, override }) => (
+              <tr key={`${workspace.organisation?.id}-${override.metric}`} className="border-t border-line">
+                <td className="px-4 py-3">{workspace.organisation?.name ?? "—"}</td>
+                <td className="px-4 py-3 font-mono text-xs">{override.metric}</td>
+                <td className="px-4 py-3 text-right font-mono">{override.limit}</td>
+                <td className="px-4 py-3 text-xs text-muted">{override.note ?? "—"}</td>
+                <td className="px-4 py-3 text-right">
+                  <button
+                    onClick={() => clear(workspace.organisation?.id ?? "", override.metric)}
+                    className="text-alert text-xs underline"
+                  >
+                    CLEAR
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {!rows.length && (
+              <tr>
+                <td colSpan={5} className="px-4 py-6 text-center text-muted text-xs">
+                  Every workspace is on its plan&apos;s limits.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Admin: every workspace's plan, period and counters. Phase 1 has no checkout,
+ * so the screen answers "what is this workspace on and what has it used", and
+ * lets an administrator override one allowance without inventing a plan.
  */
 export default function PlanAndUsage() {
   const { me } = useAuth();
@@ -131,9 +328,10 @@ export default function PlanAndUsage() {
         <div>
           <h1 className="text-2xl font-black tracking-wide">PLAN &amp; USAGE</h1>
           <p className="text-muted text-xs mt-1">
-            Every workspace&apos;s plan, billing period and usage counters. Nothing is charged: no
-            checkout and no payment provider are wired yet, and existing workspaces are comped for a
-            year. Prices are the launch hypotheses from the vision document, not settled prices.
+            Every workspace&apos;s plan, billing period and usage counters, plus any allowance
+            overrides. Nothing is charged: no checkout and no payment provider are wired yet, and
+            existing workspaces are comped for a year. Prices are the launch hypotheses from the
+            vision document, not settled prices.
           </p>
         </div>
 
@@ -232,6 +430,8 @@ export default function PlanAndUsage() {
                 </tbody>
               </table>
             </div>
+
+            <OverridesPanel workspaces={workspaces} onChanged={overview.reload} />
 
             <div className="space-y-3">
               <h2 className="text-sm font-black tracking-widest text-muted uppercase">Plans on the EDM hub</h2>

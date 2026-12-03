@@ -50,6 +50,25 @@ Notable changes to ESSENTIALS. Dates are UTC.
 - No API, DTO, Prisma or migration change: this exposes existing endpoints on a
   second surface.
 
+### Tenancy and allowances
+
+- **A workspace's role now applies, not the account's.** The auth guard resolves
+  the membership for the workspace a request acts in and uses that role, falling
+  back to `User.role` when there is none. One person can therefore be a promoter
+  in their own workspace and a venue manager in another. `admin` stays
+  platform-wide and cannot be granted by a membership; a membership that grants a
+  role needing two-step verification now requires aal2.
+- **An allowance can be overridden per workspace.** New `QuotaOverride` table and
+  admin endpoints (`POST /billing/overrides`, `DELETE /billing/overrides/:orgId/:metric`)
+  let an administrator raise, lower or block one metric without inventing a plan;
+  `0` blocks the feature and clearing the row restores the plan's limit. The
+  entitlement gate reads the same row the **Plan & usage** screen shows, which
+  now lists overrides, flags overridden usage and lets one be set or cleared.
+  See `docs/billing-allowances.md`.
+- `addMember` no longer requires the workspace role to match the account's
+  platform role, and refuses `admin` instead. Migration
+  `20261203120000_quota_overrides` creates the table with RLS enabled.
+
 ### Repo
 
 - `AGENTS.md` and a pull request template record the branch, review and

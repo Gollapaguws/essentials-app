@@ -47,7 +47,47 @@ export class SupabaseAuthGuard implements CanActivate {
     // Fail closed: a database outage must never fall back to the token's role
     // claim, which can preserve a role that has already been revoked.
     if (!identity) throw new UnauthorizedException("Account not found");
-    const role = identity.role;
+    // The platform role is the account's fallback. What a request may do inside a
+    // workspace is the membership's role, so the workspace is resolved first: a
+    // person invited as a promoter must not inherit the limits of an older
+    // `guest` account, and losing the membership must take the powers with it.
+    const platformRole = identity.role;
+
+    // The workspace this request acts in. A client may select one with
+    // `x-org-id`; the service accepts it only when the account is a member.
+    //
+    // Fail closed. This used to swallow a membership-lookup failure and leave
+    // `orgId` null, which pushed feature services onto their legacy
+    // owner-based scoping — a database wobble must never widen what a request
+    // can read. An account that needs a workspace and has none is refused.
+    const orgHeader = req.headers?.["x-org-id"];
+    const requestedOrg = Array.isArray(orgHeader) ? orgHeader[0] : orgHeader;
+    let orgId: string | null;
+    let memberRole: Role | null = null;
+    try {
+      const active = await this.platform.activeOrg(
+        identity.id,
+        platformRole,
+        session.email,
+        typeof requestedOrg === "string" ? requestedOrg.trim() || undefined : undefined,
+      );
+      orgId = active.orgId;
+      memberRole = active.role;
+    } catch {
+      throw new ServiceUnavailableException({
+        code: "WORKSPACE_UNAVAILABLE",
+        message: "Could not resolve your workspace. Try again.",
+      });
+    }
+
+    // Admin is platform-wide and cannot be granted by a workspace membership: the
+    // membership decides between the ordinary roles, never elevation to admin.
+    const role =
+      platformRole === "admin"
+        ? "admin"
+        : memberRole && memberRole !== "admin"
+          ? memberRole
+          : platformRole;
 
     const skipMfa = this.reflector.getAllAndOverride<boolean>(SKIP_MFA_KEY, [
       ctx.getHandler(),
@@ -85,30 +125,6 @@ export class SupabaseAuthGuard implements CanActivate {
     // exemption lives on the User row, so it applies to every client at once.
     if (!skipMfa && !exempt && role && MFA_REQUIRED_ROLES.has(role) && session.aal !== "aal2") {
       throw new UnauthorizedException({ code: "MFA_REQUIRED", role });
-    }
-
-    // The workspace this request acts in. A client may select one with
-    // `x-org-id`; the service accepts it only when the account is a member.
-    //
-    // Fail closed. This used to swallow a membership-lookup failure and leave
-    // `orgId` null, which pushed feature services onto their legacy
-    // owner-based scoping — a database wobble must never widen what a request
-    // can read. An account that needs a workspace and has none is refused.
-    const orgHeader = req.headers?.["x-org-id"];
-    const requestedOrg = Array.isArray(orgHeader) ? orgHeader[0] : orgHeader;
-    let orgId: string | null;
-    try {
-      orgId = await this.platform.activeOrgId(
-        identity.id,
-        role,
-        session.email,
-        typeof requestedOrg === "string" ? requestedOrg.trim() || undefined : undefined,
-      );
-    } catch {
-      throw new ServiceUnavailableException({
-        code: "WORKSPACE_UNAVAILABLE",
-        message: "Could not resolve your workspace. Try again.",
-      });
     }
 
     const user = {

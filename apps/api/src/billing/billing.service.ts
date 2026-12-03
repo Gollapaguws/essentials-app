@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { prisma } from "@essentials/db";
 
 export type Entitlements = Record<string, number>;
@@ -6,9 +6,17 @@ export type Entitlements = Record<string, number>;
 export interface UsageRow {
   metric: string;
   used: number;
-  /** Null when the plan does not meter this metric. */
+  /** The limit in force: an override if there is one, otherwise the plan's. */
   limit: number | null;
   remaining: number | null;
+  /** True when an administrator's override replaced the plan's limit. */
+  overridden: boolean;
+}
+
+export interface QuotaOverrideView {
+  metric: string;
+  limit: number;
+  note: string | null;
 }
 
 export interface BillingSummary {
@@ -23,6 +31,8 @@ export interface BillingSummary {
   plan: { key: string; name: string; priceZar: number; entitlements: Entitlements } | null;
   period: { start: string; end: string };
   usage: UsageRow[];
+  /** Administrator overrides for this workspace; empty when it is on the plan. */
+  overrides: QuotaOverrideView[];
 }
 
 export interface PlanRow {
@@ -94,12 +104,13 @@ export class BillingService {
    * inventing one.
    */
   async summaryFor(orgId: string): Promise<BillingSummary> {
-    const [organisation, subscription] = await Promise.all([
+    const [organisation, subscription, overrides] = await Promise.all([
       prisma.organisation.findUnique({
         where: { id: orgId },
         select: { id: true, name: true, slug: true, kind: true, hub: { select: { slug: true } } },
       }),
       prisma.subscription.findUnique({ where: { orgId }, include: { plan: true } }),
+      prisma.quotaOverride.findMany({ where: { orgId }, orderBy: { metric: "asc" } }),
     ]);
 
     const start = subscription?.currentPeriodStart ?? monthStart();
@@ -110,10 +121,11 @@ export class BillingService {
     });
 
     const entitlements = asEntitlements(subscription?.plan.entitlements);
+    const overridden = new Map(overrides.map((row) => [row.metric, row]));
     const used = new Map(counters.map((row) => [row.metric, row.used]));
-    // Only metrics that were actually counted. A plan limit with no counter is a
-    // limit, not usage of zero — the screen lists those separately.
-    const metrics = [...used.keys()].sort();
+    // Only metrics that were actually counted, plus any an administrator has
+    // overridden: an override on an unused metric is still a fact worth showing.
+    const metrics = [...new Set([...used.keys(), ...overridden.keys()])].sort();
 
     return {
       organisation: organisation
@@ -144,15 +156,18 @@ export class BillingService {
         : null,
       period: { start: start.toISOString(), end: end.toISOString() },
       usage: metrics.map((metric) => {
-        const limit = entitlements[metric] ?? null;
+        const override = overridden.get(metric);
+        const limit = override?.limit ?? entitlements[metric] ?? null;
         const count = used.get(metric) ?? 0;
         return {
           metric,
           used: count,
           limit,
           remaining: limit === null ? null : Math.max(0, limit - count),
+          overridden: Boolean(override),
         };
       }),
+      overrides: overrides.map(({ metric, limit, note }) => ({ metric, limit, note })),
     };
   }
 
@@ -169,6 +184,7 @@ export class BillingService {
         hub: { select: { slug: true } },
         subscription: { include: { plan: true } },
         usageCounters: true,
+        quotaOverrides: { orderBy: { metric: "asc" } },
         _count: { select: { members: true } },
       },
     });
@@ -179,12 +195,13 @@ export class BillingService {
         const start = subscription?.currentPeriodStart ?? monthStart();
         const end = subscription?.currentPeriodEnd ?? monthEnd();
         const entitlements = asEntitlements(subscription?.plan.entitlements);
+        const overridden = new Map(org.quotaOverrides.map((row) => [row.metric, row]));
         const used = new Map(
           org.usageCounters
             .filter((row) => row.periodStart.getTime() === start.getTime())
             .map((row) => [row.metric, row.used]),
         );
-        const metrics = [...used.keys()].sort();
+        const metrics = [...new Set([...used.keys(), ...overridden.keys()])].sort();
 
         return {
           organisation: {
@@ -213,20 +230,61 @@ export class BillingService {
             : null,
           period: { start: start.toISOString(), end: end.toISOString() },
           usage: metrics.map((metric) => {
-            const limit = entitlements[metric] ?? null;
+            const override = overridden.get(metric);
+            const limit = override?.limit ?? entitlements[metric] ?? null;
             const count = used.get(metric) ?? 0;
             return {
               metric,
               used: count,
               limit,
               remaining: limit === null ? null : Math.max(0, limit - count),
+              overridden: Boolean(override),
             };
           }),
+          overrides: org.quotaOverrides.map(({ metric, limit, note }) => ({ metric, limit, note })),
           members: org._count.members,
         };
       }),
       generatedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Admin only: replace one workspace's limit for one metric. The plan is not
+   * touched, so clearing the override restores exactly what it paid for.
+   */
+  async setQuotaOverride(
+    orgId: string,
+    metric: string,
+    limit: number,
+    note: string | null,
+    createdBy: string,
+  ): Promise<QuotaOverrideView> {
+    const cleanMetric = metric.trim();
+    // Metrics are namespaced ("social.publishes"). Refusing a typo here is the
+    // difference between a limit and a silent no-op on a metric nobody reads.
+    if (!/^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/.test(cleanMetric)) {
+      throw new BadRequestException("A metric looks like \"social.publishes\".");
+    }
+    if (!Number.isInteger(limit) || limit < 0) {
+      throw new BadRequestException("An override limit is a whole number of uses, 0 to block the feature.");
+    }
+
+    const organisation = await prisma.organisation.findUnique({ where: { id: orgId }, select: { id: true } });
+    if (!organisation) throw new NotFoundException("Workspace not found");
+
+    const row = await prisma.quotaOverride.upsert({
+      where: { orgId_metric: { orgId, metric: cleanMetric } },
+      create: { orgId, metric: cleanMetric, limit, note, createdBy },
+      update: { limit, note, createdBy },
+    });
+    return { metric: row.metric, limit: row.limit, note: row.note };
+  }
+
+  /** Admin only: drop an override; the workspace goes back to its plan's limit. */
+  async clearQuotaOverride(orgId: string, metric: string) {
+    const { count } = await prisma.quotaOverride.deleteMany({ where: { orgId, metric } });
+    return { removed: count };
   }
 
   /**

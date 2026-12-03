@@ -10,6 +10,11 @@ export interface JwtUser {
   /** Supabase `auth.users.id`, kept for audit/linking. */
   authUid?: string;
   email: string;
+  /**
+   * The role this request acts with: the membership's role for `orgId`, or the
+   * account's platform role when there is no membership. An `admin` platform
+   * role always stays `admin`.
+   */
   role: Role;
   /**
    * The customer workspace this request acts in, resolved from membership.

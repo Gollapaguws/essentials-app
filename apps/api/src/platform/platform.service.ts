@@ -104,6 +104,24 @@ export class PlatformService {
     return organisations[0]?.id ?? null;
   }
 
+  /**
+   * The workspace this request acts in and the caller's role inside it.
+   *
+   * `role` is null when the account is not a member — which only an admin
+   * inspecting another workspace can be — or when no workspace resolved. The
+   * caller keeps their platform role in that case.
+   */
+  async activeOrg(
+    userId: string,
+    role: Role,
+    email: string,
+    requested?: string,
+  ): Promise<{ orgId: string | null; role: Role | null }> {
+    const orgId = await this.activeOrgId(userId, role, email, requested);
+    const organisations = await this.organisationsFor(userId);
+    return { orgId, role: organisations.find((org) => org.id === orgId)?.role ?? null };
+  }
+
   /** What the console needs to render a workspace switcher, if it ever has one. */
   async context(userId: string, role: Role, email: string, requested?: string) {
     const memberships = await this.organisationsFor(userId);
@@ -216,9 +234,12 @@ export class PlatformService {
   }
 
   /**
-   * Put an existing account into a workspace. The membership role mirrors the
-   * account's platform role for now; changing one without the other would let a
-   * guest inherit a promoter's workspace access, so it is refused.
+   * Put an existing account into a workspace with the role it will act with
+   * there. The membership role may differ from the account's platform role:
+   * that is how one person is a promoter in their own workspace and a venue
+   * manager in somebody else's. The guard reads the membership for the active
+   * workspace, so this is the role that applies — and it can never be `admin`,
+   * which stays platform-wide.
    */
   async addMember(orgId: string, email: string, role: Role) {
     const [org, user] = await Promise.all([
@@ -227,10 +248,8 @@ export class PlatformService {
     ]);
     if (!org) throw new NotFoundException("Organisation not found");
     if (!user) throw new NotFoundException("Account not found");
-    if (user.role !== role) {
-      throw new BadRequestException(
-        `Set the account's platform role to ${role} before adding it to this organisation.`,
-      );
+    if (role === "admin") {
+      throw new BadRequestException("Admin is a platform role; a workspace membership cannot grant it.");
     }
 
     const membership = await prisma.membership.upsert({
@@ -272,11 +291,10 @@ export class PlatformService {
   }
 
   /**
-   * Keep memberships mirroring the account's platform role after a role change.
-   *
-   * The role on a membership is what the members list reports and what
-   * `addMember` refuses to contradict, so a demoted promoter must not keep
-   * advertising themselves as a promoter of a workspace they no longer staff.
+   * Keep memberships aligned with the account's platform role after a role
+   * change. A membership may hold a different role deliberately, but an
+   * explicit platform-wide change is a decision to realign every workspace it
+   * belongs to; per-workspace variation is then set again with `addMember`.
    *
    * Memberships are updated, never deleted: a promoter demoted to guest and then
    * promoted back has to land in the workspace they already built rather than a

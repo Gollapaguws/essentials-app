@@ -6,12 +6,14 @@ jest.mock("@essentials/db", () => ({
   prisma: {
     subscription: { findUnique: jest.fn() },
     usageCounter: { findUnique: jest.fn() },
+    quotaOverride: { findUnique: jest.fn() },
   },
 }));
 
 const db = prisma as unknown as {
   subscription: { findUnique: jest.Mock };
   usageCounter: { findUnique: jest.Mock };
+  quotaOverride: { findUnique: jest.Mock };
 };
 
 const start = new Date("2026-11-10T00:00:00.000Z");
@@ -23,6 +25,7 @@ function subscription(entitlements: Record<string, number>) {
 beforeEach(() => {
   jest.clearAllMocks();
   db.usageCounter.findUnique.mockResolvedValue(null);
+  db.quotaOverride.findUnique.mockResolvedValue(null);
 });
 
 describe("EntitlementsService.allowance", () => {
@@ -60,6 +63,38 @@ describe("EntitlementsService.allowance", () => {
 
     await expect(new EntitlementsService().allowance("org-1", "social.publishes")).resolves.toBeNull();
     expect(db.usageCounter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("uses an administrator's override instead of the plan's limit", async () => {
+    db.subscription.findUnique.mockResolvedValue(subscription({ "social.publishes": 60 }));
+    db.quotaOverride.findUnique.mockResolvedValue({ limit: 120 });
+    db.usageCounter.findUnique.mockResolvedValue({ used: 80 });
+
+    await expect(new EntitlementsService().allowance("org-1", "social.publishes")).resolves.toEqual({
+      metric: "social.publishes",
+      limit: 120,
+      used: 80,
+      remaining: 40,
+    });
+  });
+
+  it("meters a metric the plan ignores when an override creates a limit", async () => {
+    db.subscription.findUnique.mockResolvedValue(subscription({}));
+    db.quotaOverride.findUnique.mockResolvedValue({ limit: 0 });
+
+    await expect(new EntitlementsService().allowance("org-1", "viewing.sessions")).resolves.toMatchObject({
+      limit: 0,
+      remaining: 0,
+    });
+  });
+
+  it("blocks a feature an override sets to zero", async () => {
+    db.subscription.findUnique.mockResolvedValue(subscription({ "social.publishes": 60 }));
+    db.quotaOverride.findUnique.mockResolvedValue({ limit: 0 });
+
+    await expect(new EntitlementsService().check("org-1", "social.publishes")).rejects.toBeInstanceOf(
+      PaymentRequiredException,
+    );
   });
 });
 

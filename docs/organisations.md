@@ -70,7 +70,7 @@ All routes require an admin except `GET /platform/context`.
 | `GET /platform/organisations` | Every workspace, with member and event counts. |
 | `POST /platform/organisations` | Create a workspace by name (slug is derived, collisions get `-2`, `-3`…). |
 | `GET /platform/organisations/:id/members` | Members and their workspace/platform roles. |
-| `POST /platform/organisations/:id/members` | Add an existing account; its platform role must match. |
+| `POST /platform/organisations/:id/members` | Add an existing account with the role it holds in this workspace; `admin` cannot be granted here. |
 | `DELETE /platform/organisations/:id/members/:userId` | Remove a membership. |
 
 Onboarding is part of account creation: `POST /users` accepts an optional
@@ -96,11 +96,18 @@ night steps, and the card disappears once a DJ is confirmed.
   their creator). Promoter notes on artists and the night arc remain keyed to the
   individual, so a colleague does not see them yet.
 - A promotion `code` is still unique platform-wide rather than per workspace.
-- `User.role` remains the authorization role and is mirrored on the membership.
-  Per-organisation role enforcement is not wired yet.
+- Authorisation uses the membership's role for the workspace the request acts
+  in (`x-org-id` or the account's default), falling back to `User.role` when
+  there is no membership. `admin` always comes from the platform role and can
+  never be granted by a membership. A platform role change realigns every
+  membership (`syncRole`); per-workspace variation is set afterwards with
+  `POST /platform/organisations/:id/members`.
+- An allowance can be overridden per workspace without inventing a plan: see
+  `docs/billing-allowances.md`.
 - `orgId` is nullable for legacy rows. A follow-up can backfill and make it
   `NOT NULL` at the Prisma access layer.
 - There is no workspace switcher in the dashboard yet; the API already accepts
   `x-org-id` and `GET /platform/context` returns the choices.
-- Billing, plans, usage counters and white-label themes remain later phases in
-  `docs/sonus-platform-plan.md`.
+- Checkout, payment providers and white-label themes remain later phases in
+  `docs/sonus-platform-plan.md`; the plan, subscription, usage and allowance
+  skeleton is in place.

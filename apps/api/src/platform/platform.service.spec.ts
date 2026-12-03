@@ -98,6 +98,30 @@ describe("PlatformService.organisationsFor", () => {
   });
 });
 
+describe("PlatformService.activeOrg", () => {
+  it("returns the role the account holds in the workspace it acts in", async () => {
+    db.membership.findMany.mockResolvedValue([
+      membership(org("org-1"), "venue_manager"),
+      membership(org("org-2"), "promoter"),
+    ]);
+
+    await expect(service().activeOrg("user-1", "promoter", "a@b.c", "org-2")).resolves.toEqual({
+      orgId: "org-2",
+      role: "promoter",
+    });
+  });
+
+  it("returns a null role when the workspace has no membership row", async () => {
+    db.membership.findMany.mockResolvedValue([]);
+    db.organisation.findUnique.mockResolvedValue({ id: "org-sonus", kind: "platform" });
+
+    await expect(service().activeOrg("admin-1", "admin", "a@b.c")).resolves.toEqual({
+      orgId: "org-sonus",
+      role: null,
+    });
+  });
+});
+
 describe("PlatformService.activeOrgId", () => {
   it("accepts a requested workspace only when the account is a member", async () => {
     db.membership.findMany.mockResolvedValue([
@@ -367,11 +391,24 @@ describe("PlatformService.attachNewUser", () => {
 });
 
 describe("PlatformService membership administration", () => {
-  it("refuses to add someone whose platform role does not match", async () => {
+  it("accepts a workspace role that differs from the platform role", async () => {
     db.organisation.findUnique.mockResolvedValue(org("org-1"));
-    db.user.findUnique.mockResolvedValue({ id: "user-1", email: "a@b.c", role: "guest" });
+    db.user.findUnique.mockResolvedValue({ id: "user-1", email: "a@b.c", role: "promoter" });
 
-    await expect(service().addMember("org-1", "a@b.c", "promoter")).rejects.toBeInstanceOf(
+    await service().addMember("org-1", "a@b.c", "venue_manager");
+
+    expect(db.membership.upsert).toHaveBeenCalledWith({
+      where: { orgId_userId: { orgId: "org-1", userId: "user-1" } },
+      update: { role: "venue_manager" },
+      create: { orgId: "org-1", userId: "user-1", role: "venue_manager" },
+    });
+  });
+
+  it("refuses to grant the platform admin role through a membership", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-1"));
+    db.user.findUnique.mockResolvedValue({ id: "user-1", email: "a@b.c", role: "promoter" });
+
+    await expect(service().addMember("org-1", "a@b.c", "admin")).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(db.membership.upsert).not.toHaveBeenCalled();
