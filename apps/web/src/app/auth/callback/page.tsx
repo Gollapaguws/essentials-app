@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DASHBOARD_ROLES, landingPath } from "@essentials/auth";
-import { session } from "@/lib/session";
+import { isTransient, session } from "@/lib/session";
 
 function CallbackInner() {
   const params = useSearchParams();
@@ -42,7 +42,19 @@ function CallbackInner() {
       }
 
       try {
-        const me = await session.me();
+        // The exchange just succeeded, so the session exists; a throttled
+        // identity read says nothing about it. Back off and retry instead of
+        // stranding the user on this screen.
+        let me = null;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            me = await session.me();
+            break;
+          } catch (error) {
+            if (!isTransient(error) || attempt >= 2) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+          }
+        }
         if (!DASHBOARD_ROLES.includes(me.user.role ?? "guest")) {
           await session.logout().catch(() => undefined);
           setError("Dashboard is for DJs, promoters, venue managers and admins.");
@@ -50,7 +62,7 @@ function CallbackInner() {
         }
         router.replace(me.mfaRequired ? "/auth/mfa" : landingPath(me.user.role));
       } catch {
-        setError("Signed in, but the dashboard could not be loaded.");
+        setError("Signed in, but the dashboard could not be loaded. Try again in a moment.");
       }
     })();
   }, [code, type, router]);

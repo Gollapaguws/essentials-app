@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { landingPath, type MeResponse } from "@essentials/auth";
-import { session } from "@/lib/session";
+import { isTransient, session } from "@/lib/session";
 import { InfoTip } from "@/components/Tooltip";
 
 /**
@@ -30,7 +30,14 @@ export default function SetPasswordPage() {
       let me: MeResponse;
       try {
         me = await session.me();
-      } catch {
+      } catch (error) {
+        // A throttled identity read is not a missing session: bouncing to
+        // /login strands recovery links. Stay and let the user reload instead.
+        if (isTransient(error)) {
+          setChecking(false);
+          setError("We couldn't confirm your session just now. Reload and try again.");
+          return;
+        }
         router.replace("/login");
         return;
       }

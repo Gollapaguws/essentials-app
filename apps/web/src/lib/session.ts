@@ -6,9 +6,35 @@ import type { MeResponse } from "@essentials/auth";
  * one httpOnly cookie and keeps the Supabase session server-side, so every
  * request just needs `credentials: "include"`.
  */
+/**
+ * The HTTP status survives the throw so callers can tell "signed out"
+ * (401/403) from "try again" (429/5xx). Collapsing both into a plain Error
+ * is what bounced throttled users back to the sign-in form.
+ */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** True when the call failed for a reason a retry may fix (never sign out for these). */
+export function isTransient(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 429 || error.status >= 500 || error.status === 0;
+  }
+  // The request never completed (offline, reset): retryable by definition.
+  return error instanceof TypeError;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  // Identity and auth calls must never be served a 304 from the HTTP cache:
+  // a revalidation answer has no body, and parsing it threw — which the
+  // callers below read as "signed out".
   const res = await fetch(`${API_URL}${path}`, {
     credentials: "include",
+    cache: "no-store",
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
@@ -21,7 +47,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Not JSON: the status is what we have.
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

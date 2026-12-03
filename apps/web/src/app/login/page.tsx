@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DASHBOARD_ROLES, landingPath, type MeResponse } from "@essentials/auth";
-import { session } from "@/lib/session";
+import { ApiError, isTransient, session } from "@/lib/session";
 import { siteAuth, siteAuthCallback, siteLoginUrl } from "@/lib/siteAuth";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 
@@ -115,15 +115,38 @@ export default function LoginPage() {
     setError(null);
     try {
       await session.login(email, password);
-    } catch {
+    } catch (error) {
       setBusy(false);
-      setError("Wrong email or password.");
+      // A throttled sign-in is not a wrong password — saying so sends the
+      // user into retrying, which deepens the throttle hole.
+      setError(
+        error instanceof ApiError && error.status === 429
+          ? "Too many sign-in tries just now. Wait a minute, then try again."
+          : "Wrong email or password.",
+      );
       return;
     }
     try {
-      routeByRole(await session.me());
-    } catch {
-      setError("Signed in, but the dashboard could not be loaded.");
+      // The password was accepted, so the session exists; a throttled identity
+      // read says nothing about it. Back off and retry instead of stranding
+      // the user on this form with "could not be loaded".
+      let me = null;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          me = await session.me();
+          break;
+        } catch (error) {
+          if (!isTransient(error) || attempt >= 2) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+      }
+      routeByRole(me);
+    } catch (error) {
+      setError(
+        error instanceof ApiError && error.status === 429
+          ? "Signed in — the server is busy confirming it. Wait a few seconds, then sign in again."
+          : "Signed in, but the dashboard could not be loaded.",
+      );
     } finally {
       setBusy(false);
     }

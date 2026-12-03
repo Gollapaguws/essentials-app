@@ -44,7 +44,10 @@ export class AuthController {
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
   @SkipPasswordReset()
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  // Cheap guarded read, but every page load in every open tab calls it — a
+  // tight per-minute budget turns background tabs into a login lockout when a
+  // throttled answer is treated as "signed out" downstream.
+  @Throttle({ default: { limit: 180, ttl: 60_000 } })
   me(@CurrentUser() session: RequestIdentity) {
     const role = session.role ?? null;
     const mustResetPassword = Boolean(session.mustResetPassword);

@@ -27,6 +27,8 @@ export default function MfaPage() {
   const [remaining, setRemaining] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [identityFailed, setIdentityFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -35,9 +37,16 @@ export default function MfaPage() {
       // successful verification.
       const me = await refresh();
       if (!me) {
-        router.replace("/login");
+        // No usable identity: signed out, or the identity call failed
+        // transiently (throttled, offline) with nothing cached. Either way
+        // this page cannot proceed — but only a confirmed signed-out session
+        // belongs on /login; a throttled one must be retried here, not bounced.
+        setBusy(false);
+        setIdentityFailed(true);
+        setError("We couldn't confirm your session just now. Check your connection and try again.");
         return;
       }
+      setIdentityFailed(false);
       // A session that already reached aal2 has nothing to do here (this is
       // what escapes a stale redirect loop).
       if (!me.mfaRequired) {
@@ -71,7 +80,14 @@ export default function MfaPage() {
         setBusy(false);
       }
     })();
-  }, [refresh, router]);
+  }, [refresh, router, retry]);
+
+  const retryIdentity = () => {
+    setIdentityFailed(false);
+    setError(null);
+    setBusy(true);
+    setRetry((n) => n + 1);
+  };
 
   const done = async () => {
     const me = await refresh();
@@ -201,6 +217,23 @@ export default function MfaPage() {
             after two-step is active.
           </p>
         </div>
+
+        {identityFailed && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={retryIdentity}
+              className="w-full bg-neon text-bg font-black tracking-widest rounded-lg py-3"
+            >
+              TRY AGAIN
+            </button>
+            <p className="text-muted text-xs text-center">
+              <Link href="/login" className="text-neon hover:underline">
+                Back to sign in
+              </Link>
+            </p>
+          </div>
+        )}
 
         {error && <p className="text-alert text-sm">{error}</p>}
       </div>
