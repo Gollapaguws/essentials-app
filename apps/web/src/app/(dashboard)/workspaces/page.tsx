@@ -92,6 +92,9 @@ interface DecideResult {
 
 const field = "bg-bg border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-neon";
 
+const plural = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
 /**
  * Admin: the role each person holds inside one workspace.
  *
@@ -127,6 +130,7 @@ export default function WorkspaceRoles() {
   const [deleting, setDeleting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [contents, setContents] = useState<WorkspaceContents | null>(null);
   const [contentsError, setContentsError] = useState<string | null>(null);
 
@@ -144,17 +148,25 @@ export default function WorkspaceRoles() {
   );
   const applications = applicationsSource.data ?? [];
 
-  // A different workspace is a different set of unsaved choices.
+  // A different workspace is a different set of unsaved choices. The notice is
+  // not cleared here: creating, approving or deleting a workspace ends by
+  // selecting it, and the confirmation is written after that selection. It is
+  // cleared when the admin picks another workspace by hand instead.
   useEffect(() => {
     setDraft({});
     setPendingRemoval(null);
     setError(null);
-    setNotice(null);
     setDeleteOpen(false);
     setDeleteConfirm("");
+    setDeleteError(null);
     setContents(null);
     setContentsError(null);
   }, [orgId]);
+
+  const changeWorkspace = (nextOrgId: string) => {
+    setNotice(null);
+    setOrgId(nextOrgId);
+  };
 
   const workspace = workspaces.find((ws) => ws.id === orgId) ?? null;
   const members = membersSource.data?.members ?? [];
@@ -303,6 +315,7 @@ export default function WorkspaceRoles() {
     if (!orgId) return;
     setDeleteOpen(true);
     setDeleteConfirm("");
+    setDeleteError(null);
     setContents(null);
     setContentsError(null);
     try {
@@ -338,7 +351,7 @@ export default function WorkspaceRoles() {
         } membership${result.deleted.members === 1 ? "" : "s"}.`,
       );
     } catch (err) {
-      setError(errorMessage(err) ?? "Could not delete that workspace.");
+      setDeleteError(errorMessage(err) ?? "Could not delete that workspace.");
     } finally {
       setDeleting(false);
     }
@@ -487,7 +500,7 @@ export default function WorkspaceRoles() {
             <select
               className={`${field} mt-1 block min-w-64`}
               value={orgId}
-              onChange={(e) => setOrgId(e.target.value)}
+              onChange={(e) => changeWorkspace(e.target.value)}
               disabled={!workspaces.length}
             >
               {workspaces.map((ws) => (
@@ -505,7 +518,10 @@ export default function WorkspaceRoles() {
             <span className="font-mono">{workspace.slug}</span> · {workspace._count.members} member
             {workspace._count.members === 1 ? "" : "s"} · {workspace._count.events} event
             {workspace._count.events === 1 ? "" : "s"} · {workspace._count.venues} venue
-            {workspace._count.venues === 1 ? "" : "s"}
+            {workspace._count.venues === 1 ? "" : "s"} ·{" "}
+            <Link href={`/workspaces/${workspace.id}`} className="text-neon underline">
+              View artists, venues, door staff, events and invoices
+            </Link>
           </p>
         )}
 
@@ -691,7 +707,14 @@ export default function WorkspaceRoles() {
           </div>
         )}
 
-        {isAdmin && workspace && (
+        {isAdmin && workspace && workspace.kind === "platform" && (
+          <p className="text-muted text-xs">
+            “{workspace.name}” is the platform workspace. It holds admin access and unowned
+            data, so it cannot be deleted.
+          </p>
+        )}
+
+        {isAdmin && workspace && workspace.kind !== "platform" && (
           <section className="border border-alert/40 rounded-xl p-4 space-y-3">
             <p className="text-xs uppercase tracking-widest text-alert">Delete workspace</p>
             <p className="text-sm">
@@ -717,14 +740,19 @@ export default function WorkspaceRoles() {
                   <p className="text-muted text-xs">Counting what this workspace holds…</p>
                 ) : (
                   <ul className="text-xs text-muted grid grid-cols-2 sm:grid-cols-3 gap-1">
-                    <li>{contents.counts.events} event(s)</li>
-                    <li>{contents.counts.venues} venue(s)</li>
-                    <li>{contents.counts.members} member(s)</li>
-                    <li>{contents.counts.bookings} booking(s)</li>
-                    <li>{contents.counts.invoices} invoice(s)</li>
-                    <li>{contents.counts.promotions} promotion(s)</li>
-                    <li>{contents.counts.socialPosts} social post(s)</li>
+                    <li>{plural(contents.counts.events, "event", "events")}</li>
+                    <li>{plural(contents.counts.venues, "venue", "venues")}</li>
+                    <li>{plural(contents.counts.members, "member", "members")}</li>
+                    <li>{plural(contents.counts.bookings, "booking", "bookings")}</li>
+                    <li>{plural(contents.counts.invoices, "invoice", "invoices")}</li>
+                    <li>{plural(contents.counts.promotions, "promotion", "promotions")}</li>
+                    <li>{plural(contents.counts.socialPosts, "social post", "social posts")}</li>
                   </ul>
+                )}
+                {deleteError && (
+                  <p role="alert" className="text-alert text-xs">
+                    {deleteError}
+                  </p>
                 )}
                 <label className="text-xs text-muted block">
                   Type <span className="text-alert font-bold">{workspace.name}</span> to confirm
