@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard";
 import { Auth, CurrentUser } from "../common/auth.decorator";
 import type { JwtUser } from "../common/roles.guard";
@@ -41,6 +41,24 @@ export class PlatformController {
   @Auth("admin")
   create(@Body() dto: CreateOrganisationDto) {
     return this.platform.createOrganisation(dto.name);
+  }
+
+  /** What deleting this workspace would destroy, for the confirm step. */
+  @Get("organisations/:id/contents")
+  @Auth("admin")
+  contents(@Param("id") id: string) {
+    return this.platform.workspaceContents(id);
+  }
+
+  /** Delete a workspace and everything it owns. `confirm` must be its name. */
+  @Delete("organisations/:id")
+  @Auth("admin")
+  remove(
+    @Param("id") id: string,
+    @CurrentUser() user: JwtUser,
+    @Query("confirm") confirm?: string,
+  ) {
+    return this.platform.removeOrganisation(id, confirm, user);
   }
 
   @Get("organisations/:id/members")
