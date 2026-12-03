@@ -73,8 +73,25 @@ try {
     .catch(() => null);
   check("sign-in button is live", Boolean(signIn), signIn ? `button reads "${signIn.trim()}"` : "no SIGN IN button");
 
-  const loadingShell = await page.getByText(/checking your session/i).count();
-  check("session check finishes", loadingShell === 0, loadingShell ? `still showing ${loadingShell} loading shell(s)` : "no loading shell");
+  // The sign-in form renders while the session check is still in flight, so the
+  // email field above appears before this finishes. Sampling here was a race
+  // (the check takes ~0.5 s); wait for it to clear, then assert.
+  const startedAt = Date.now();
+  let loadingShell = 1;
+  try {
+    await page
+      .getByText(/checking your session/i)
+      .waitFor({ state: "detached", timeout: TIMEOUT_MS });
+    loadingShell = 0;
+  } catch {
+    loadingShell = await page.getByText(/checking your session/i).count();
+  }
+  const settledMs = Date.now() - startedAt;
+  check(
+    "session check finishes",
+    loadingShell === 0,
+    loadingShell ? `still showing ${loadingShell} loading shell(s)` : `settled in ${settledMs} ms`,
+  );
 
   // The outage: chunks requested from a path nginx answered with index.html.
   const scripts = assetResponses.filter((r) => r.url.endsWith(".js"));
