@@ -40,6 +40,7 @@ const TITLES: [string, string][] = [
   ["/statements", "Statements"],
   ["/users", "Users"],
   ["/venue", "Venue"],
+  ["/workspaces", "Workspace roles"],
 ];
 
 /** Exported for the spec: the mapping is the whole behaviour. */

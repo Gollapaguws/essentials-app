@@ -1,0 +1,303 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { TopNav } from "@/components/TopNav";
+import { useAuth } from "@/components/AuthProvider";
+import { api } from "@essentials/api-client";
+import { errorMessage } from "@/lib/errors";
+import { useResource } from "@/hooks/useResource";
+
+/** Mirrors MEMBER_ROLES on the API: admin is platform-wide and cannot be granted here. */
+type MemberRole = "promoter" | "venue_manager" | "door" | "artist" | "guest";
+
+const MEMBER_ROLES: readonly MemberRole[] = [
+  "promoter",
+  "venue_manager",
+  "door",
+  "artist",
+  "guest",
+];
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: "Admin",
+  promoter: "Promoter",
+  venue_manager: "Venue",
+  door: "Door staff",
+  artist: "DJ",
+  guest: "Guest",
+};
+
+const KIND_LABEL: Record<string, string> = {
+  platform: "Platform",
+  promoter: "Promoter",
+  venue: "Venue",
+  artist: "Artist",
+};
+
+interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  kind: string;
+  _count: { members: number; events: number };
+}
+
+interface Member {
+  userId: string;
+  email: string;
+  name: string | null;
+  role: string;
+  platformRole: string;
+  joinedAt: string;
+}
+
+interface MembersResponse {
+  organisation: { id: string; name: string; slug: string; kind: string };
+  members: Member[];
+}
+
+const field = "bg-bg border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-neon";
+
+/**
+ * Admin: the role each person holds inside one workspace.
+ *
+ * This is deliberately separate from the account's platform role. Changing a
+ * membership here changes what that person may do in this workspace only, and
+ * an admin stays admin everywhere regardless of the membership row.
+ */
+export default function WorkspaceRoles() {
+  const { me } = useAuth();
+  const isAdmin = me?.user.role === "admin";
+
+  const list = useResource<Workspace[]>(isAdmin ? "/platform/organisations" : null);
+  const workspaces = list.data ?? [];
+
+  const [orgId, setOrgId] = useState("");
+  const [draft, setDraft] = useState<Record<string, MemberRole>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Default to the first workspace, but never overwrite a choice already made.
+  useEffect(() => {
+    if (!orgId && workspaces[0]) setOrgId(workspaces[0].id);
+  }, [orgId, workspaces]);
+
+  const membersSource = useResource<MembersResponse>(
+    isAdmin && orgId ? `/platform/organisations/${encodeURIComponent(orgId)}/members` : null,
+  );
+
+  // A different workspace is a different set of unsaved choices.
+  useEffect(() => {
+    setDraft({});
+    setError(null);
+    setNotice(null);
+  }, [orgId]);
+
+  const workspace = workspaces.find((ws) => ws.id === orgId) ?? null;
+  const members = membersSource.data?.members ?? [];
+  const pageError = error ?? list.error ?? membersSource.error;
+  const loading = list.loading || membersSource.loading;
+
+  const save = async (member: Member) => {
+    const role = draft[member.userId];
+    if (!role || role === member.role) return;
+
+    setBusyId(member.userId);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await api.patch<Member>(
+        `/platform/organisations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(member.userId)}`,
+        { role },
+      );
+      membersSource.setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              members: prev.members.map((row) => (row.userId === updated.userId ? updated : row)),
+            }
+          : prev,
+      );
+      setDraft((prev) => {
+        const next = { ...prev };
+        delete next[member.userId];
+        return next;
+      });
+      setNotice(
+        `${updated.email} is now ${ROLE_LABEL[updated.role] ?? updated.role} in ${
+          workspace?.name ?? "this workspace"
+        }. Their account role is unchanged.`,
+      );
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not change the role.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <>
+      <TopNav />
+      <main className="max-w-5xl mx-auto px-6 py-8 space-y-6">
+        <div>
+          <h1 className="text-2xl font-black tracking-wide">WORKSPACE ROLES</h1>
+          <p className="text-muted text-xs mt-1 max-w-3xl">
+            Change the role a person holds inside one workspace. This does not change their
+            account role or their access to any other workspace; platform admins are not limited by
+            a workspace role.
+          </p>
+        </div>
+
+        {!isAdmin && me && <p className="text-muted text-sm">Admins only.</p>}
+
+        {isAdmin && (
+          <label className="text-xs text-muted block">
+            Workspace
+            <select
+              className={`${field} mt-1 block min-w-64`}
+              value={orgId}
+              onChange={(e) => setOrgId(e.target.value)}
+              disabled={!workspaces.length}
+            >
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name} · {KIND_LABEL[ws.kind] ?? ws.kind}
+                </option>
+              ))}
+              {!workspaces.length && <option value="">No workspaces yet</option>}
+            </select>
+          </label>
+        )}
+
+        {workspace && (
+          <p className="text-muted text-xs">
+            <span className="font-mono">{workspace.slug}</span> · {workspace._count.members} member
+            {workspace._count.members === 1 ? "" : "s"} · {workspace._count.events} event
+            {workspace._count.events === 1 ? "" : "s"}
+          </p>
+        )}
+
+        {notice && <p className="text-neon text-sm">{notice}</p>}
+        {pageError && (
+          <p role="alert" className="text-alert text-sm">
+            {pageError}
+          </p>
+        )}
+        {loading && isAdmin && <p className="text-muted text-xs">Loading workspaces and members…</p>}
+
+        {isAdmin && !list.loading && (
+          <div className="border border-line rounded-xl overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-surface text-muted uppercase text-xs">
+                <tr>
+                  <th className="text-left px-4 py-3">Member</th>
+                  <th className="text-left px-4 py-3">Account role</th>
+                  <th className="text-left px-4 py-3">Workspace role</th>
+                  <th className="text-right px-4 py-3">&nbsp;</th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((member) => {
+                  const current: MemberRole | undefined = MEMBER_ROLES.includes(
+                    member.role as MemberRole,
+                  )
+                    ? (member.role as MemberRole)
+                    : undefined;
+                  const value = draft[member.userId] ?? current ?? "";
+                  const changed = Boolean(draft[member.userId]) && draft[member.userId] !== current;
+                  const platformAdmin = member.platformRole === "admin";
+                  return (
+                    <tr key={member.userId} className="border-t border-line align-top">
+                      <td className="px-4 py-3">
+                        <p className="font-bold">{member.name ?? member.email.split("@")[0]}</p>
+                        <p className="text-muted text-xs">{member.email}</p>
+                        <p className="text-muted text-[11px] mt-0.5">
+                          joined {new Date(member.joinedAt).toLocaleDateString()}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-muted">
+                        {ROLE_LABEL[member.platformRole] ?? member.platformRole}
+                      </td>
+                      <td className="px-4 py-3">
+                        {platformAdmin ? (
+                          <span className="text-warn text-xs">
+                            Admin — platform-wide
+                            <span className="block text-muted text-[11px] mt-0.5">
+                              A workspace role cannot limit this account.
+                            </span>
+                          </span>
+                        ) : (
+                          <select
+                            className={field}
+                            aria-label={`Workspace role for ${member.email}`}
+                            value={value}
+                            disabled={busyId === member.userId}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                [member.userId]: e.target.value as MemberRole,
+                              }))
+                            }
+                          >
+                            {!current && (
+                              <option value="" disabled>
+                                Choose a role
+                              </option>
+                            )}
+                            {MEMBER_ROLES.map((role) => (
+                              <option key={role} value={role}>
+                                {ROLE_LABEL[role]}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {draft[member.userId] && current && draft[member.userId] !== current && (
+                          <span className="block text-[11px] text-warn mt-1">
+                            was {ROLE_LABEL[current] ?? current}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {!platformAdmin && (
+                          <button
+                            disabled={!changed || busyId === member.userId}
+                            onClick={() => void save(member)}
+                            className="bg-neon text-bg font-black rounded-lg px-3 py-1.5 text-[11px] tracking-widest disabled:opacity-40"
+                          >
+                            {busyId === member.userId ? "SAVING…" : "SAVE"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!members.length && !membersSource.loading && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-muted text-xs">
+                      {orgId
+                        ? "This workspace has no members."
+                        : "No workspaces yet."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {isAdmin && workspace && (
+          <p className="text-muted text-xs">
+            A person&apos;s account role is changed on the{" "}
+            <Link href="/users" className="text-neon underline">
+              Users
+            </Link>{" "}
+            screen. That realigns every workspace they belong to; set the per-workspace roles again
+            here afterwards.
+          </p>
+        )}
+      </main>
+    </>
+  );
+}

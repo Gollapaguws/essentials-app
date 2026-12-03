@@ -14,6 +14,16 @@ export interface MemberOrganisation extends OrganisationSummary {
   role: Role;
 }
 
+/** One person in a workspace, with the role that applies there and their account role. */
+export interface OrganisationMember {
+  userId: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  platformRole: Role;
+  joinedAt: Date;
+}
+
 /** First-run checklist for a new customer workspace. */
 export interface PromoterOnboarding {
   organisation: Pick<OrganisationSummary, "id" | "name" | "slug"> | null;
@@ -261,6 +271,35 @@ export class PlatformService {
     return { membership, organisation: org, user: { id: user.id, email: user.email } };
   }
 
+  /**
+   * Change the role a person holds in one workspace. Their account role and
+   * every other membership are untouched, which is the point of per-workspace
+   * roles; `admin` remains platform-wide and cannot be granted here.
+   */
+  async setMemberRole(orgId: string, userId: string, role: Role): Promise<OrganisationMember> {
+    if (role === "admin") {
+      throw new BadRequestException("Admin is a platform role; a workspace membership cannot grant it.");
+    }
+
+    const org = await prisma.organisation.findUnique({ where: { id: orgId } });
+    if (!org) throw new NotFoundException("Organisation not found");
+
+    const existing = await prisma.membership.findUnique({
+      where: { orgId_userId: { orgId, userId } },
+    });
+    if (!existing) throw new NotFoundException("Membership not found");
+
+    const updated = await prisma.membership.update({
+      where: { orgId_userId: { orgId, userId } },
+      data: { role },
+      include: { user: { select: { id: true, email: true, name: true, role: true } } },
+    });
+    // The guard caches a person's memberships for a minute; a role change must
+    // apply on their next request, not after the cache expires.
+    this.invalidate(userId);
+    return memberView(updated);
+  }
+
   async removeMember(orgId: string, userId: string) {
     const org = await prisma.organisation.findUnique({ where: { id: orgId } });
     if (!org) throw new NotFoundException("Organisation not found");
@@ -279,14 +318,7 @@ export class PlatformService {
     });
     return {
       organisation: org,
-      members: rows.map((row) => ({
-        userId: row.user.id,
-        email: row.user.email,
-        name: row.user.name,
-        role: row.role,
-        platformRole: row.user.role,
-        joinedAt: row.createdAt,
-      })),
+      members: rows.map(memberView),
     };
   }
 
@@ -404,6 +436,21 @@ export class PlatformService {
       return raced;
     }
   }
+}
+
+function memberView(row: {
+  role: Role;
+  createdAt: Date;
+  user: { id: string; email: string; name: string | null; role: Role };
+}): OrganisationMember {
+  return {
+    userId: row.user.id,
+    email: row.user.email,
+    name: row.user.name,
+    role: row.role,
+    platformRole: row.user.role,
+    joinedAt: row.createdAt,
+  };
 }
 
 function isUniqueViolation(err: unknown): boolean {

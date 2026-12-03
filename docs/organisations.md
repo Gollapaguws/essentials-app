@@ -71,7 +71,14 @@ All routes require an admin except `GET /platform/context`.
 | `POST /platform/organisations` | Create a workspace by name (slug is derived, collisions get `-2`, `-3`…). |
 | `GET /platform/organisations/:id/members` | Members and their workspace/platform roles. |
 | `POST /platform/organisations/:id/members` | Add an existing account with the role it holds in this workspace; `admin` cannot be granted here. |
+| `PATCH /platform/organisations/:id/members/:userId` | Change one person's role in this workspace; their account role and other memberships are untouched. |
 | `DELETE /platform/organisations/:id/members/:userId` | Remove a membership. |
+
+The dashboard's **Workspaces** screen (admin only, `/workspaces`) lists every
+workspace and its members, and changes a role through the `PATCH` route above.
+The change applies on that person's next request because the membership cache is
+invalidated. An account whose platform role is `admin` stays admin everywhere,
+so its workspace role is shown read-only rather than offered as a limit.
 
 Onboarding is part of account creation: `POST /users` accepts an optional
 `organisationName` for a `promoter`, and the same field works with
@@ -100,8 +107,8 @@ night steps, and the card disappears once a DJ is confirmed.
   in (`x-org-id` or the account's default), falling back to `User.role` when
   there is no membership. `admin` always comes from the platform role and can
   never be granted by a membership. A platform role change realigns every
-  membership (`syncRole`); per-workspace variation is set afterwards with
-  `POST /platform/organisations/:id/members`.
+  membership (`syncRole`); per-workspace variation is set afterwards on the
+  **Workspaces** screen or with `PATCH /platform/organisations/:id/members/:userId`.
 - An allowance can be overridden per workspace without inventing a plan: see
   `docs/billing-allowances.md`.
 - `orgId` is nullable for legacy rows. A follow-up can backfill and make it

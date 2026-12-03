@@ -27,3 +27,8 @@ export class AddOrganisationMemberDto {
   @IsIn(MEMBER_ROLES as unknown as string[])
   role!: Role;
 }
+
+export class UpdateOrganisationMemberDto {
+  @IsIn(MEMBER_ROLES as unknown as string[])
+  role!: Role;
+}

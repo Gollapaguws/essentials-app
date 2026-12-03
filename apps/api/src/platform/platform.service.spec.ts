@@ -6,7 +6,9 @@ jest.mock("@essentials/db", () => ({
   prisma: {
     membership: {
       findMany: jest.fn(),
+      findUnique: jest.fn(),
       upsert: jest.fn(),
+      update: jest.fn(),
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -27,7 +29,9 @@ jest.mock("@essentials/db", () => ({
 const db = prisma as unknown as {
   membership: {
     findMany: jest.Mock;
+    findUnique: jest.Mock;
     upsert: jest.Mock;
+    update: jest.Mock;
     updateMany: jest.Mock;
     deleteMany: jest.Mock;
   };
@@ -58,6 +62,7 @@ function service() {
 beforeEach(() => {
   jest.clearAllMocks();
   db.membership.findMany.mockResolvedValue([]);
+  db.membership.findUnique.mockResolvedValue(null);
   db.membership.upsert.mockImplementation(({ create }: { create: unknown }) => create);
   db.membership.updateMany.mockResolvedValue({ count: 1 });
   db.membership.deleteMany.mockResolvedValue({ count: 1 });
@@ -439,6 +444,68 @@ describe("PlatformService membership administration", () => {
     await expect(service().removeMember("missing", "user-1")).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+});
+
+describe("PlatformService.setMemberRole", () => {
+  const row = (role = "venue_manager") => ({
+    role,
+    createdAt: new Date("2026-01-02T00:00:00.000Z"),
+    user: { id: "user-1", email: "a@b.c", name: "A", role: "promoter" },
+  });
+
+  it("changes one membership and leaves the account role alone", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-1"));
+    db.membership.findUnique.mockResolvedValue({ role: "promoter" });
+    db.membership.update.mockResolvedValue(row());
+
+    await expect(service().setMemberRole("org-1", "user-1", "venue_manager")).resolves.toEqual({
+      userId: "user-1",
+      email: "a@b.c",
+      name: "A",
+      role: "venue_manager",
+      platformRole: "promoter",
+      joinedAt: new Date("2026-01-02T00:00:00.000Z"),
+    });
+    expect(db.membership.update).toHaveBeenCalledWith({
+      where: { orgId_userId: { orgId: "org-1", userId: "user-1" } },
+      data: { role: "venue_manager" },
+      include: { user: { select: { id: true, email: true, name: true, role: true } } },
+    });
+  });
+
+  it("invalidates the cached workspace role so the next request sees it", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-1"));
+    db.membership.findUnique.mockResolvedValue({ role: "promoter" });
+    db.membership.update.mockResolvedValue(row("door"));
+    db.membership.findMany.mockResolvedValue([membership(org("org-1"))]);
+    const platform = service();
+    await platform.organisationsFor("user-1");
+
+    await platform.setMemberRole("org-1", "user-1", "door");
+    await platform.organisationsFor("user-1");
+
+    expect(db.membership.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses to grant the platform admin role through a membership", async () => {
+    await expect(service().setMemberRole("org-1", "user-1", "admin")).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(db.organisation.findUnique).not.toHaveBeenCalled();
+    expect(db.membership.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unknown workspace or a person who is not a member", async () => {
+    await expect(service().setMemberRole("missing", "user-1", "guest")).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+
+    db.organisation.findUnique.mockResolvedValue(org("org-1"));
+    await expect(service().setMemberRole("org-1", "user-9", "guest")).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(db.membership.update).not.toHaveBeenCalled();
   });
 });
 
