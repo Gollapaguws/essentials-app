@@ -31,6 +31,9 @@
     "tar": "7.5.23",
     "tmp": "0.2.7",
     "postcss": "8.5.33",
+    "next": {
+      "postcss": "8.5.33"
+    },
     "ws": "8.23.0",
     "@xmldom/xmldom": "0.8.15",
     "fast-xml-parser": "5.12.1",
@@ -38,6 +41,9 @@
     "decode-uri-component": "0.5.1",
     "turbo-stream": "3.2.1",
     "picomatch@4": "4.0.7",
+    "glob@10": "14.0.6",
+    "glob@13": "14.0.6",
+    "minimatch@10": "11.0.8",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
     "@types/jest": "30.0.0",
