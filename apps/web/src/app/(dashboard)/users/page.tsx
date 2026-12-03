@@ -211,6 +211,32 @@ export default function Users() {
     }
   };
 
+  /**
+   * Delete an account outright. The API refuses the caller's own account, the
+   * last admin, and anyone still promoting events, so the confirm text says what
+   * goes rather than pretending nothing else is attached.
+   */
+  const deleteAccount = async (user: RegisteredUser) => {
+    const confirmed = window.confirm(
+      `Delete ${user.email} for good? This removes their sign-in, their sessions, ` +
+        "and their DJ/venue profile. Events they promoted are kept.",
+    );
+    if (!confirmed) return;
+    setBusyId(user.id);
+    setError(null);
+    setNotice(null);
+    setResetResult(null);
+    try {
+      await api.del<{ ok: true; email: string }>(`/users/${user.id}`);
+      usersSource.setData((prev) => (prev ?? []).filter((u) => u.id !== user.id));
+      setNotice(`${user.email} — account deleted.`);
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not delete the account.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   /** Exempt an account from mandatory two-step, or put it back under the policy. */
   const toggleMfa = async (user: RegisteredUser) => {
     const disabling = !user.mfaDisabled;
@@ -960,6 +986,18 @@ export default function Users() {
                           className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-yellow-500/50 text-warn hover:bg-yellow-500/10 disabled:opacity-40"
                         >
                           RESET SIGN-IN
+                        </button>
+                        <button
+                          disabled={busyId === u.id || u.email === me?.user.email}
+                          onClick={() => void deleteAccount(u)}
+                          title={
+                            u.email === me?.user.email
+                              ? "You cannot delete the account you are signed in with"
+                              : "Delete this account and its sign-in for good"
+                          }
+                          className="rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-widest border border-alert/50 text-alert hover:bg-alert/10 disabled:opacity-40"
+                        >
+                          DELETE
                         </button>
                         <button
                           disabled={busyId === u.id}

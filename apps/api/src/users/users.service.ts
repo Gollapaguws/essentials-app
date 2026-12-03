@@ -379,6 +379,86 @@ export class UsersService {
     return shape(await prisma.user.findUniqueOrThrow({ where: { id }, select: USER_SELECT }));
   }
 
+  /**
+   * Delete an account for good: its sign-in identity, its session, its profiles
+   * and its personal rows. Events are history other people depend on, so an
+   * account that still promotes nights is refused rather than silently taking
+   * them down with it.
+   */
+  async remove(id: string, actor?: AdminActor) {
+    const existing = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, email: true, role: true, authUid: true },
+    });
+    if (!existing) throw new NotFoundException("User not found");
+
+    // Deleting yourself would end the session you are using to do it, and the
+    // last admin would leave nobody able to administer accounts.
+    if (actor?.id && actor.id === id) {
+      throw new BadRequestException("You cannot delete the account you are signed in with.");
+    }
+    if (existing.role === "admin") {
+      const admins = await prisma.user.count({ where: { role: "admin" } });
+      if (admins <= 1) {
+        throw new BadRequestException("The last admin cannot be deleted — promote another admin first.");
+      }
+    }
+
+    const events = await prisma.event.count({ where: { promoterId: id } });
+    if (events > 0) {
+      throw new ConflictException(
+        `${existing.email} still promotes ${events} event${events === 1 ? "" : "s"}. Reassign or delete them first.`,
+      );
+    }
+
+    // The upstream identity goes first: a leftover Supabase user would sign in
+    // again and the guard would create a fresh account for them.
+    if (existing.authUid) {
+      try {
+        await this.admin.deleteUser(existing.authUid);
+      } catch (err) {
+        throw new BadRequestException(
+          `The sign-in identity could not be removed, so nothing was deleted: ${(err as Error).message}`,
+        );
+      }
+    }
+
+    // The `RESTRICT` edges (guest lists, matches, notes, loyalty, referrals,
+    // artist profile) are cleared with the account; everything else cascades.
+    await prisma.$transaction([
+      prisma.guestList.deleteMany({ where: { userId: id } }),
+      prisma.match.deleteMany({ where: { OR: [{ user1Id: id }, { user2Id: id }] } }),
+      prisma.groupMessage.deleteMany({ where: { userId: id } }),
+      prisma.loyaltyVisit.deleteMany({ where: { userId: id } }),
+      prisma.referral.deleteMany({ where: { referrerId: id } }),
+      prisma.artistProfile.deleteMany({ where: { userId: id } }),
+      prisma.user.delete({ where: { id } }),
+    ]);
+
+    this.authUsers.invalidate(existing.authUid);
+
+    // AuthEvent holds the id as a plain column (no FK), so the trail of who
+    // removed which account survives the row it describes.
+    await prisma.authEvent
+      .create({
+        data: {
+          kind: "account_deleted",
+          userId: existing.id,
+          email: existing.email,
+          meta: {
+            role: existing.role,
+            actor: actor?.email ?? "unknown admin",
+            actorId: actor?.id ?? null,
+          },
+        },
+      })
+      .catch((err: unknown) =>
+        this.logger.warn(`account_deleted audit event was not stored: ${(err as Error).message}`),
+      );
+
+    return { ok: true as const, email: existing.email };
+  }
+
   /** Every registered account, newest first, optionally filtered by email/name. */
   async list(q?: string, paging: Paging = parsePaging()) {
     const search = q?.trim();
