@@ -1,8 +1,12 @@
-import { Body, Controller, Delete, Get, Headers, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard";
 import { Auth, CurrentUser } from "../common/auth.decorator";
 import type { JwtUser } from "../common/roles.guard";
-import { AddOrganisationMemberDto, CreateOrganisationDto } from "./platform.dto";
+import {
+  AddOrganisationMemberDto,
+  CreateOrganisationDto,
+  UpdateOrganisationMemberDto,
+} from "./platform.dto";
 import { PlatformService } from "./platform.service";
 
 /**
@@ -49,6 +53,16 @@ export class PlatformController {
   @Auth("admin")
   addMember(@Param("id") id: string, @Body() dto: AddOrganisationMemberDto) {
     return this.platform.addMember(id, dto.email, dto.role);
+  }
+
+  @Patch("organisations/:id/members/:userId")
+  @Auth("admin")
+  updateMemberRole(
+    @Param("id") id: string,
+    @Param("userId") userId: string,
+    @Body() dto: UpdateOrganisationMemberDto,
+  ) {
+    return this.platform.setMemberRole(id, userId, dto.role);
   }
 
   @Delete("organisations/:id/members/:userId")

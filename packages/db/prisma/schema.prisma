@@ -785,6 +785,7 @@ model Organisation {
   streamTargets StreamTarget[]
   subscription  Subscription?
   usageCounters UsageCounter[]
+  quotaOverrides QuotaOverride[]
 
   @@index([kind])
   @@index([hubId])
@@ -875,6 +876,29 @@ model UsageCounter {
 
   @@unique([orgId, metric, periodStart])
   @@index([orgId, periodStart])
+}
+
+/// An administrator's change to one workspace's allowance. It replaces the
+/// plan's limit for that metric in every period, so a one-off deal does not need
+/// a bespoke plan; `limit` 0 blocks the feature outright. The plan is untouched,
+/// so removing the override restores exactly what the workspace paid for.
+model QuotaOverride {
+  id        String   @id @default(cuid())
+  orgId     String
+  metric    String
+  limit     Int
+  /// Why this workspace is different, for the next administrator to read.
+  note      String?
+  /// The administrator who set it. Kept as an id, not a relation, so removing a
+  /// person never erases the record of the override.
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, metric])
+  @@index([orgId])
 }
 
 /// Live-room chat under the front-page stream. Anonymous display name, throttled

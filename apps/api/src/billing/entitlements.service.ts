@@ -33,19 +33,30 @@ export class PaymentRequiredException extends HttpException {
  * plan does not mention is not metered and is always allowed, which keeps the
  * basic plan and every unlisted feature working without a flag.
  *
+ * An administrator's `QuotaOverride` for the workspace wins over the plan, in
+ * both directions: it can raise a limit or set it to 0 to block a feature. It
+ * is the same row the Plan & usage screen reads, so what an admin sees is what
+ * the gate enforces.
+ *
  * This reads counters; it never writes one. Feature services record usage after
  * the work succeeds, so a refused request cannot consume an allowance.
  */
 @Injectable()
 export class EntitlementsService {
-  /** The plan's limit and this period's use, or null when the metric is unmetered. */
+  /** The limit in force and this period's use, or null when the metric is unmetered. */
   async allowance(orgId: string, metric: string): Promise<Allowance | null> {
-    const subscription = await prisma.subscription.findUnique({
-      where: { orgId },
-      select: { currentPeriodStart: true, plan: { select: { entitlements: true } } },
-    });
+    const [subscription, override] = await Promise.all([
+      prisma.subscription.findUnique({
+        where: { orgId },
+        select: { currentPeriodStart: true, plan: { select: { entitlements: true } } },
+      }),
+      prisma.quotaOverride.findUnique({
+        where: { orgId_metric: { orgId, metric } },
+        select: { limit: true },
+      }),
+    ]);
     const entitlements = asEntitlements(subscription?.plan.entitlements);
-    const limit = entitlements[metric];
+    const limit = override?.limit ?? entitlements[metric];
     if (limit === undefined) return null;
 
     const periodStart = subscription?.currentPeriodStart ?? monthStart();

@@ -171,6 +171,13 @@ const links: NavLink[] = [
     roles: ["admin"],
   },
   {
+    href: "/workspaces",
+    label: "Workspaces",
+    group: "PLATFORM",
+    hint: "Every workspace and the role each member holds inside it — change one without changing the account.",
+    roles: ["admin"],
+  },
+  {
     href: "/audit",
     label: "Audit",
     group: "PLATFORM",

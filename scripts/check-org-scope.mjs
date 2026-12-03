@@ -38,6 +38,10 @@ const ALLOWED = new Map([
   ["Subscription", "billing per workspace; read by unique orgId in billing/entitlements"],
   ["UsageCounter", "billing counters; read by unique (orgId, metric) in billing/entitlements"],
   [
+    "QuotaOverride",
+    "billing per workspace; read by unique (orgId, metric) in billing/entitlements, admin-only writes",
+  ],
+  [
     "Promotion",
     "reached through its event: promotions.service scopes the event with eventScope() and assertCanManageEvent() before every query",
   ],

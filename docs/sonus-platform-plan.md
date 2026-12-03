@@ -247,8 +247,10 @@ the backfill, `platform`'s context/onboarding/admin CRUD, and the commercial
 skeleton — `Hub` (backfilled onto every workspace), `Plan` (six seeded plans),
 `Subscription` (comped `pro` for a year), `UsageCounter`, the `billing` module,
 the admin "Plan & usage" screen, and the 402 entitlement gate on Social Hub
-publish. **Still open:** `QuotaOverride`, per-organisation roles, gating and
-metering scheduled posts, and metering at the remaining choke points. The old
+publish. **Also shipped:** `QuotaOverride` with admin endpoints and a screen
+(`docs/billing-allowances.md`), per-organisation roles in the auth guard
+(`docs/organisations.md`), and gating plus metering of scheduled posts at
+creation. **Still open:** metering at the remaining choke points. The old
 "campaign send" choke point no longer exists — the email system was removed — so
 the counters are social publish (wired), viewing-room session start and contact
 import (both waiting on their features).
