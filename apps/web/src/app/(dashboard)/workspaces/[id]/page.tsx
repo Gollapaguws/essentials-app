@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { useAuth } from "@/components/AuthProvider";
 import { useResource } from "@/hooks/useResource";
+import { api } from "@essentials/api-client";
+import { errorMessage } from "@/lib/errors";
 
 interface Person {
   id: string;
@@ -14,11 +17,18 @@ interface Person {
   joinedAt: string;
 }
 
+interface Account {
+  id: string;
+  name: string | null;
+  email: string;
+}
+
 interface VenueRow {
   id: string;
   name: string;
   address: string | null;
   capacity: number;
+  manager: Account | null;
 }
 
 interface EventRow {
@@ -43,6 +53,7 @@ interface WorkspaceDetail {
   organisation: { id: string; name: string; slug: string; kind: string };
   artists: Person[];
   doorStaff: Person[];
+  managers: Account[];
   venues: VenueRow[];
   events: EventRow[];
   invoices: InvoiceRow[];
@@ -80,6 +91,40 @@ export default function WorkspaceDetail() {
     isAdmin && id ? `/platform/organisations/${encodeURIComponent(id)}` : null,
   );
   const data = source.data;
+  const [busyVenue, setBusyVenue] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const assignManager = async (venue: VenueRow, managerId: string) => {
+    setBusyVenue(venue.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await api.patch<Pick<VenueRow, "id" | "name" | "manager">>(
+        `/platform/organisations/${encodeURIComponent(id)}/venues/${encodeURIComponent(venue.id)}`,
+        { managerId: managerId || null },
+      );
+      source.setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              venues: prev.venues.map((row) =>
+                row.id === updated.id ? { ...row, manager: updated.manager } : row,
+              ),
+            }
+          : prev,
+      );
+      setNotice(
+        updated.manager
+          ? `${updated.name} is now managed by ${updated.manager.email}.`
+          : `${updated.name} has no manager.`,
+      );
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not change that venue's manager.");
+    } finally {
+      setBusyVenue(null);
+    }
+  };
 
   return (
     <>
@@ -107,6 +152,13 @@ export default function WorkspaceDetail() {
         {source.error && (
           <p role="alert" className="text-alert text-sm">
             {source.error}
+          </p>
+        )}
+
+        {notice && <p className="text-neon text-sm">{notice}</p>}
+        {error && (
+          <p role="alert" className="text-alert text-sm">
+            {error}
           </p>
         )}
 
@@ -140,7 +192,27 @@ export default function WorkspaceDetail() {
                           <span className="text-muted text-xs block">{venue.address}</span>
                         )}
                       </span>
-                      <span className="text-muted text-xs">capacity {venue.capacity}</span>
+                      <span className="text-right text-xs text-muted">
+                        capacity {venue.capacity}
+                        <select
+                          className="mt-1 block bg-bg border border-line rounded-lg px-2 py-1 text-xs text-fg outline-none focus:border-neon"
+                          aria-label={`Venue manager for ${venue.name}`}
+                          value={venue.manager?.id ?? ""}
+                          disabled={busyVenue === venue.id}
+                          onChange={(e) => void assignManager(venue, e.target.value)}
+                        >
+                          <option value="">Unassigned</option>
+                          {data.managers.map((account) => (
+                            <option key={account.id} value={account.id}>
+                              {account.name ?? account.email} ({account.email})
+                            </option>
+                          ))}
+                          {venue.manager &&
+                            !data.managers.some((account) => account.id === venue.manager?.id) && (
+                              <option value={venue.manager.id}>{venue.manager.email}</option>
+                            )}
+                        </select>
+                      </span>
                     </li>
                   ))}
                 </ul>

@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsString, MaxLength, MinLength } from "class-validator";
+import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from "class-validator";
 import type { Role } from "@essentials/db";
 
 /**
@@ -31,4 +31,12 @@ export class AddOrganisationMemberDto {
 export class UpdateOrganisationMemberDto {
   @IsIn(MEMBER_ROLES as unknown as string[])
   role!: Role;
+}
+
+export class UpdateVenueManagerDto {
+  /** The account to hand the venue to; null or omitted unassigns it. */
+  @IsOptional()
+  @ValidateIf((dto: UpdateVenueManagerDto) => dto.managerId !== null)
+  @IsString()
+  managerId?: string | null;
 }

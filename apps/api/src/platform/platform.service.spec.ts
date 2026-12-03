@@ -17,9 +17,10 @@ jest.mock("@essentials/db", () => ({
       findMany: jest.fn(),
       create: jest.fn(),
     },
-    user: { findUnique: jest.fn() },
-    venue: { count: jest.fn() },
-    event: { count: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn() },
+    venue: { count: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    event: { count: jest.fn(), findMany: jest.fn() },
+    invoice: { findMany: jest.fn() },
     artistBooking: { count: jest.fn() },
   },
   ArtistBookingStatus: { confirmed: "confirmed", completed: "completed" },
@@ -40,9 +41,10 @@ const db = prisma as unknown as {
     findMany: jest.Mock;
     create: jest.Mock;
   };
-  user: { findUnique: jest.Mock };
-  venue: { count: jest.Mock };
-  event: { count: jest.Mock };
+  user: { findUnique: jest.Mock; findMany: jest.Mock };
+  venue: { count: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
+  event: { count: jest.Mock; findMany: jest.Mock };
+  invoice: { findMany: jest.Mock };
   artistBooking: { count: jest.Mock };
 };
 
@@ -73,8 +75,14 @@ beforeEach(() => {
     ...data,
   }));
   db.user.findUnique.mockResolvedValue(null);
+  db.user.findMany.mockResolvedValue([]);
   db.venue.count.mockResolvedValue(0);
+  db.venue.findMany.mockResolvedValue([]);
+  db.venue.findFirst.mockResolvedValue(null);
+  db.venue.update.mockImplementation(({ data }: { data: Record<string, unknown> }) => data);
   db.event.count.mockResolvedValue(0);
+  db.event.findMany.mockResolvedValue([]);
+  db.invoice.findMany.mockResolvedValue([]);
   db.artistBooking.count.mockResolvedValue(0);
 });
 
@@ -564,6 +572,180 @@ describe("PlatformService workspace deletion", () => {
 
     await expect(service().removeOrganisation("org-missing", "x")).rejects.toBeInstanceOf(
       NotFoundException,
+    );
+  });
+});
+
+describe("PlatformService workspace detail", () => {
+  it("returns the workspace's people, rooms, nights and invoices", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-1", "ESSENTIALS", "essentials"));
+    db.venue.findMany.mockResolvedValue([
+      {
+        id: "venue-1",
+        name: "Opium Lounge",
+        address: "12 Coburn St",
+        capacity: 700,
+        manager: { id: "admin-1", name: null, email: "admin@essentialsedm.com" },
+      },
+    ]);
+    db.event.findMany.mockResolvedValue([
+      {
+        id: "event-1",
+        title: "Moya",
+        date: new Date("2026-11-27T20:00:00Z"),
+        status: "approved",
+        venue: { name: "Opium Lounge" },
+        _count: { artistBookings: 2, guestLists: 1 },
+      },
+    ]);
+    db.invoice.findMany.mockResolvedValue([
+      {
+        id: "invoice-1",
+        number: "ESS-1",
+        status: "sent",
+        total: 500,
+        venue: { name: "Opium Lounge" },
+        artist: { stageName: "Luminyt" },
+      },
+    ]);
+    db.membership.findMany
+      .mockResolvedValueOnce([
+        {
+          role: "artist",
+          createdAt: new Date("2026-11-01T00:00:00Z"),
+          user: {
+            id: "artist-1",
+            name: null,
+            email: "dj@example.test",
+            artistProfile: { stageName: "Luminyt" },
+          },
+        },
+      ])
+      .mockResolvedValueOnce([
+        { user: { id: "promoter-1", name: "thecurator", email: "curator@example.test" } },
+      ]);
+    db.user.findMany.mockResolvedValue([
+      { id: "admin-1", name: null, email: "admin@essentialsedm.com" },
+    ]);
+
+    const detail = await service().workspaceDetail("org-1");
+
+    expect(detail.organisation).toEqual({
+      id: "org-1",
+      name: "ESSENTIALS",
+      slug: "essentials",
+      kind: "promoter",
+    });
+    expect(detail.artists).toEqual([
+      {
+        id: "artist-1",
+        name: "Luminyt",
+        email: "dj@example.test",
+        role: "artist",
+        joinedAt: new Date("2026-11-01T00:00:00Z"),
+      },
+    ]);
+    expect(detail.doorStaff).toEqual([]);
+    expect(detail.managers).toEqual([
+      { id: "promoter-1", name: "thecurator", email: "curator@example.test" },
+      { id: "admin-1", name: null, email: "admin@essentialsedm.com" },
+    ]);
+    expect(detail.venues[0].manager?.email).toBe("admin@essentialsedm.com");
+    expect(detail.events[0]._count).toEqual({ artistBookings: 2, guestLists: 1 });
+    expect(detail.invoices[0].artist).toEqual({ stageName: "Luminyt" });
+  });
+
+  it("scopes every query to the workspace and reports a missing one", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-1"));
+    await service().workspaceDetail("org-1");
+
+    expect(db.venue.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orgId: "org-1" } }),
+    );
+    expect(db.event.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orgId: "org-1" } }),
+    );
+    expect(db.invoice.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orgId: "org-1" } }),
+    );
+
+    db.organisation.findUnique.mockResolvedValue(null);
+    await expect(service().workspaceDetail("org-missing")).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+});
+
+describe("PlatformService venue manager", () => {
+  it("hands a venue to an account that belongs to the workspace", async () => {
+    db.venue.findFirst.mockResolvedValue({ id: "venue-1", orgId: "org-1" });
+    db.user.findUnique.mockResolvedValue({
+      id: "user-1",
+      role: "door",
+      memberships: [{ role: "door" }],
+    });
+    db.venue.update.mockResolvedValue({
+      id: "venue-1",
+      name: "Opium Lounge",
+      manager: { id: "user-1", name: null, email: "door@example.test" },
+    });
+
+    await expect(service().setVenueManager("org-1", "venue-1", "user-1")).resolves.toEqual({
+      id: "venue-1",
+      name: "Opium Lounge",
+      manager: { id: "user-1", name: null, email: "door@example.test" },
+    });
+    expect(db.venue.update).toHaveBeenCalledWith({
+      where: { id: "venue-1" },
+      data: { managerId: "user-1" },
+      select: {
+        id: true,
+        name: true,
+        manager: { select: { id: true, name: true, email: true } },
+      },
+    });
+  });
+
+  it("allows a platform admin who is not a member of the workspace", async () => {
+    db.venue.findFirst.mockResolvedValue({ id: "venue-1", orgId: "org-1" });
+    db.user.findUnique.mockResolvedValue({ id: "admin-1", role: "admin", memberships: [] });
+    db.venue.update.mockResolvedValue({ id: "venue-1", name: "Opium Lounge", manager: null });
+
+    await service().setVenueManager("org-1", "venue-1", "admin-1");
+
+    expect(db.venue.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { managerId: "admin-1" } }),
+    );
+  });
+
+  it("refuses an account from another workspace", async () => {
+    db.venue.findFirst.mockResolvedValue({ id: "venue-1", orgId: "org-1" });
+    db.user.findUnique.mockResolvedValue({ id: "guest-1", role: "guest", memberships: [] });
+
+    await expect(service().setVenueManager("org-1", "venue-1", "guest-1")).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(db.venue.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a venue that belongs to another workspace", async () => {
+    db.venue.findFirst.mockResolvedValue(null);
+
+    await expect(service().setVenueManager("org-1", "venue-other", null)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(db.venue.update).not.toHaveBeenCalled();
+  });
+
+  it("unassigns a venue when the manager is cleared", async () => {
+    db.venue.findFirst.mockResolvedValue({ id: "venue-1", orgId: "org-1" });
+    db.venue.update.mockResolvedValue({ id: "venue-1", name: "Opium Lounge", manager: null });
+
+    await service().setVenueManager("org-1", "venue-1", null);
+
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+    expect(db.venue.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { managerId: null } }),
     );
   });
 });

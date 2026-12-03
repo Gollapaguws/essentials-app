@@ -211,7 +211,10 @@ export class PlatformService {
 
   /** Admin: every customer workspace, with enough detail to see who is on it. */
   async listAll() {
+    // SONUS is the platform these workspaces run on, not a workspace itself:
+    // it appears only as the admin's home context, never in this list.
     return prisma.organisation.findMany({
+      where: { kind: { not: "platform" } },
       orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
       include: { _count: { select: { members: true, events: true, venues: true } } },
     });
@@ -353,10 +356,16 @@ export class PlatformService {
     const org = await prisma.organisation.findUnique({ where: { id: orgId } });
     if (!org) throw new NotFoundException("Organisation not found");
 
-    const [venues, events, invoices, members] = await Promise.all([
+    const [venues, events, invoices, members, managerMembers, admins] = await Promise.all([
       prisma.venue.findMany({
         where: { orgId },
-        select: { id: true, name: true, address: true, capacity: true },
+        select: {
+          id: true,
+          name: true,
+          address: true,
+          capacity: true,
+          manager: { select: { id: true, name: true, email: true } },
+        },
         orderBy: { name: "asc" },
       }),
       prisma.event.findMany({
@@ -399,6 +408,16 @@ export class PlatformService {
         },
         orderBy: { createdAt: "asc" },
       }),
+      prisma.membership.findMany({
+        where: { orgId, role: { in: ["promoter", "venue_manager"] } },
+        select: { user: { select: { id: true, name: true, email: true } } },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.user.findMany({
+        where: { role: "admin" },
+        select: { id: true, name: true, email: true },
+        orderBy: { email: "asc" },
+      }),
     ]);
 
     const people = members.map((row) => ({
@@ -409,14 +428,52 @@ export class PlatformService {
       joinedAt: row.createdAt,
     }));
 
+    // Who can be handed a room: the workspace's promoters and venue managers,
+    // plus platform admins (the venue may be run from the platform workspace).
+    const managers = new Map<string, { id: string; name: string | null; email: string }>();
+    for (const row of managerMembers) managers.set(row.user.id, row.user);
+    for (const admin of admins) managers.set(admin.id, admin);
+
     return {
       organisation: { id: org.id, name: org.name, slug: org.slug, kind: org.kind },
       artists: people.filter((row) => row.role === "artist"),
       doorStaff: people.filter((row) => row.role === "door"),
+      managers: [...managers.values()],
       venues,
       events,
       invoices,
     };
+  }
+
+  /**
+   * Admin: hand one venue to an account. The venue has to belong to the
+   * workspace in the path, and the manager has to work there (or be a platform
+   * admin), so a picker cannot attach a room to an unrelated account.
+   */
+  async setVenueManager(orgId: string, venueId: string, managerId?: string | null) {
+    const venue = await prisma.venue.findFirst({ where: { id: venueId, orgId } });
+    if (!venue) throw new NotFoundException("Venue not found in this workspace");
+
+    if (managerId) {
+      const user = await prisma.user.findUnique({
+        where: { id: managerId },
+        select: {
+          id: true,
+          role: true,
+          memberships: { where: { orgId }, select: { role: true } },
+        },
+      });
+      if (!user) throw new NotFoundException("Account not found");
+      if (user.role !== "admin" && user.memberships.length === 0) {
+        throw new BadRequestException("The venue manager must belong to this workspace.");
+      }
+    }
+
+    return prisma.venue.update({
+      where: { id: venueId },
+      data: { managerId: managerId || null },
+      select: { id: true, name: true, manager: { select: { id: true, name: true, email: true } } },
+    });
   }
 
   /**
