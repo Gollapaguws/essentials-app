@@ -74,12 +74,16 @@ All routes require an admin except `GET /platform/context`.
 | `PATCH /platform/organisations/:id/members/:userId` | Change one person's role in this workspace; their account role and other memberships are untouched. |
 | `DELETE /platform/organisations/:id/members/:userId` | Remove a membership. |
 
-The dashboard's **Workspaces** screen (admin only, `/workspaces`) lists every
-workspace and its members, adds an existing account, changes a role (the `PATCH`
-route above) and removes a membership. A change applies on that person's next
-request because the membership cache is invalidated. An account whose platform
-role is `admin` stays admin everywhere, so its workspace role is shown read-only
-and its membership cannot be removed from here.
+The dashboard's **Workspaces** screen (admin only, `/workspaces`) creates a
+workspace by name (the `POST` route above), lists every workspace and its
+members, adds an existing account, changes a role (the `PATCH` route above) and
+removes a membership. A new workspace starts empty, so creating one is followed
+by adding the owner's existing account from the same screen; a promoter account
+provisioned on the Users screen arrives with its own workspace already. A change
+applies on that person's next request because the membership cache is
+invalidated. An account whose platform role is `admin` stays admin everywhere,
+so its workspace role is shown read-only and its membership cannot be removed
+from here.
 
 Onboarding is part of account creation: `POST /users` accepts an optional
 `organisationName` for a `promoter`, and the same field works with
