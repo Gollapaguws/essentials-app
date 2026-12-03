@@ -13,6 +13,9 @@ export async function api(path, init) {
   const token = await currentToken();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
+    // Identity calls must never be answered from the HTTP cache: a 304
+    // revalidation has no body, and parsing it threw — read as signed out.
+    cache: "no-store",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

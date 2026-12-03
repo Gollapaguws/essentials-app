@@ -16,6 +16,7 @@ export default function AuthCallback() {
   const navigate = useNavigate();
   const [error, setError] = useState(null);
   const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // useSearchParams() hands back a fresh object on every render, so the effect
   // must depend on the plain strings instead. Depending on the object re-ran the
   // exchange after each setError, which fired /auth/me in a loop until the API
@@ -26,7 +27,7 @@ export default function AuthCallback() {
   const handled = useRef(null);
 
   useEffect(() => {
-    const key = `${code ?? ""}|${type ?? ""}|${providerError ?? ""}`;
+    const key = `${code ?? ""}|${type ?? ""}|${providerError ?? ""}|${attempt}`;
     if (handled.current === key) return;
     handled.current = key;
 
@@ -63,9 +64,17 @@ export default function AuthCallback() {
         return;
       }
 
-      const me = await fetchMe();
+      // The exchange just succeeded, so the session exists; a throttled
+      // identity read says nothing about it. Back off and retry instead of
+      // stranding the user with a "request a new link" dead end.
+      let me = null;
+      for (let i = 0; i < 3; i++) {
+        me = await fetchMe();
+        if (me) break;
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** i));
+      }
       if (!me) {
-        setError("Signed in, but your account could not be loaded.");
+        setError("Signed in, but your account could not be loaded. Wait a moment, then try again.");
         return;
       }
       // Promoters and other staff have a dashboard, and two-step setup happens
@@ -79,7 +88,12 @@ export default function AuthCallback() {
       }
       navigate("/", { replace: true });
     })();
-  }, [code, type, providerError, navigate]);
+  }, [code, type, providerError, navigate, attempt]);
+
+  const retryLoad = () => {
+    setError(null);
+    setAttempt((n) => n + 1);
+  };
 
   // A provider error means the retry that works is the provider again — sending
   // someone to a "new link" screen after a refused Google sign-in is a dead end.
@@ -105,9 +119,14 @@ export default function AuthCallback() {
               {retrying ? "Opening Google…" : "Try Google again"}
             </button>
           ) : (
-            <Link to="/forgot-password" className="noir-btn">
-              Send me a new link
-            </Link>
+            <>
+              <button type="button" className="noir-btn" onClick={retryLoad}>
+                Try again
+              </button>
+              <Link to="/forgot-password" className="noir-quiet-link">
+                Send me a new link
+              </Link>
+            </>
           )}
           <Link to="/login" className="noir-quiet-link">
             Back to sign in
