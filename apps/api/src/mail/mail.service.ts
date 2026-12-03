@@ -977,9 +977,12 @@ export class MailService {
       "uid",
       uids.join(","),
     ]);
-    // Dovecot separates records with a form feed on its own line.
+    // Dovecot separates records with a form feed on its own line. Split on the
+    // character itself rather than a regex: a control character inside a pattern
+    // is what `no-control-regex` forbids, and the surrounding newlines are
+    // already handled by the `trimStart()` below.
     const records = stdout
-      .split(/\n?\u000c\n/)
+      .split("\u000c")
       .filter((chunk) => /^uid: /m.test(chunk.trimStart()));
     const items: MailListItem[] = [];
     for (const record of records) {
