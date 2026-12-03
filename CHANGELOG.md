@@ -66,8 +66,9 @@ Notable changes to ESSENTIALS. Dates are UTC.
   now lists overrides, flags overridden usage and lets one be set or cleared.
   See `docs/billing-allowances.md`.
 - **Workspace roles can be managed in the dashboard.** A new **Workspaces**
-  screen (`/workspaces`, admin only) lists each workspace's members, adds an
-  existing account, changes the role it holds there and removes it, through
+  screen (`/workspaces`, admin only) creates a workspace by name, lists each
+  workspace's members, adds an existing account, changes the role it holds
+  there and removes it, through `POST /platform/organisations` and
   `POST`/`PATCH`/`DELETE /platform/organisations/:id/members[/:userId]`. The
   account role and other memberships are untouched, and a platform admin stays
   admin in every workspace.

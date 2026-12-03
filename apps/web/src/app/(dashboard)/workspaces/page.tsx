@@ -81,6 +81,8 @@ export default function WorkspaceRoles() {
   const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState<MemberRole>("guest");
   const [adding, setAdding] = useState(false);
+  const [createName, setCreateName] = useState("");
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -173,6 +175,36 @@ export default function WorkspaceRoles() {
     }
   };
 
+  /** A workspace starts empty: the slug is derived from the name, then the
+   * promoter's existing account is attached with the form below. Client
+   * promoters are provisioned on the Users screen instead, which creates the
+   * account and its workspace together. */
+  const createWorkspace = async (e: FormEvent) => {
+    e.preventDefault();
+    const name = createName.trim();
+    if (!name) return;
+
+    setCreating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      // The create route returns the summary without member/event counts, so only
+      // take what it carries; the list refetch fills in the rest.
+      const created = await api.post<{ id: string; name: string }>(
+        "/platform/organisations",
+        { name },
+      );
+      list.reload();
+      setOrgId(created.id);
+      setCreateName("");
+      setNotice(`Workspace “${created.name}” is ready. Add the owner's account below.`);
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not create that workspace.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const removeMember = async (member: Member) => {
     setBusyId(member.userId);
     setError(null);
@@ -197,15 +229,45 @@ export default function WorkspaceRoles() {
       <TopNav />
       <main className="max-w-5xl mx-auto px-6 py-8 space-y-6">
         <div>
-          <h1 className="text-2xl font-black tracking-wide">WORKSPACE ROLES</h1>
+          <h1 className="text-2xl font-black tracking-wide">WORKSPACES</h1>
           <p className="text-muted text-xs mt-1 max-w-3xl">
-            Add an existing account to a workspace, change the role it holds there, or remove it.
-            None of this changes the account's role or its access to any other workspace; platform
-            admins are not limited by a workspace role.
+            Create a workspace for a client, add an existing account to it, change the role it
+            holds there, or remove it. None of this changes the account's role or its access to any
+            other workspace; platform admins are not limited by a workspace role.
           </p>
         </div>
 
         {!isAdmin && me && <p className="text-muted text-sm">Admins only.</p>}
+
+        {isAdmin && (
+          <form onSubmit={createWorkspace} className="border border-line rounded-xl p-4 space-y-3">
+            <p className="text-xs uppercase tracking-widest text-muted">Create a workspace</p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs text-muted">
+                Name
+                <input
+                  className={`${field} mt-1 block w-64`}
+                  placeholder="Nightshift Presents"
+                  value={createName}
+                  maxLength={80}
+                  onChange={(e) => setCreateName(e.target.value)}
+                  disabled={creating}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={creating || !createName.trim()}
+                className="bg-neon text-bg font-black rounded-lg px-3 py-2 text-[11px] tracking-widest disabled:opacity-40"
+              >
+                {creating ? "CREATING…" : "CREATE WORKSPACE"}
+              </button>
+            </div>
+            <p className="text-muted text-[11px]">
+              The address slug is derived from the name. A new workspace starts empty — select it
+              below and add the owner's existing account.
+            </p>
+          </form>
+        )}
 
         {isAdmin && (
           <label className="text-xs text-muted block">
