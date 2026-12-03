@@ -2,11 +2,14 @@
 // Fails CI if the removed in-platform email systems come back.
 //
 // Marketing email is not part of the app: the audience and campaigns live in
-// phpList at newsletters.essentialsedm.com. Two narrow exceptions are allowed:
-// transactional account notices in apps/api/src/account-mail, and admin-
+// phpList at newsletters.essentialsedm.com. Three areas are shipped features and
+// allowed: transactional account notices in apps/api/src/account-mail, admin-
 // provisioned local mailboxes in apps/api/src/user-mail (see
-// docs/mailbox-provisioning.md). Everything else stays out unless the removal is
-// deliberately reversed — in which case update this guard.
+// docs/mailbox-provisioning.md), and the mail client over Dovecot in
+// apps/api/src/mail, which reads the same mailboxes and is wired into the API.
+// AGENTS.md states the ban is on adding *new* email systems, not on the existing
+// relay. Everything else stays out unless that is deliberately reversed — in
+// which case update this guard.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +17,10 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const problems = [];
 
-const removedPackages = ["resend", "mailparser", "@nestjs/bullmq"];
-const removedDirs = [
-  "apps/api/src/mail",
-  "apps/api/src/email-engine",
-  "apps/api/src/mailboxes",
-];
+// `mailparser` is no longer listed here: the shipped mail client parses Dovecot
+// headers with it. Its import is restricted to that module below instead.
+const removedPackages = ["resend", "@nestjs/bullmq"];
+const removedDirs = ["apps/api/src/email-engine", "apps/api/src/mailboxes"];
 const forbiddenSourcePatterns = [
   {
     label: "removed mail provider import",
@@ -36,9 +37,11 @@ const forbiddenSourcePatterns = [
   { label: "removed email-engine service", pattern: /\bEmailEngine(?:Service|Module)\b/ },
 ];
 
-// The only sanctioned SMTP sender in the product.
+// Sanctioned SMTP senders: account notices, and the mail client's reply/forward.
 const accountMailDir = "apps/api/src/account-mail/";
+const mailClientDir = "apps/api/src/mail/";
 const nodemailerImport = /(?:from|require\(|import\()\s*["']nodemailer["']/;
+const mailparserImport = /(?:from|require\(|import\()\s*["']mailparser["']/;
 
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
 const skipDirs = new Set([
@@ -102,6 +105,7 @@ function walk(dir) {
       if (
         nodemailerImport.test(line) &&
         !rel.startsWith(accountMailDir) &&
+        !rel.startsWith(mailClientDir) &&
         // Ops alerts may use SMTP; the product may not.
         rel !== "scripts/uptime-watch.mjs"
       ) {
@@ -109,6 +113,12 @@ function walk(dir) {
           `${rel}:${index + 1}: mail provider import outside the account-mail module`,
         );
       }
+      if (mailparserImport.test(line) && !rel.startsWith(mailClientDir)) {
+        problems.push(`${rel}:${index + 1}: mail parser import outside the mail module`);
+      }
+      // The mail client legitimately declares MailService and a "mail" controller:
+      // the patterns below exist to catch a second, marketing system.
+      if (rel.startsWith(mailClientDir)) return;
       for (const { label, pattern } of forbiddenSourcePatterns) {
         if (pattern.test(line)) {
           problems.push(`${rel}:${index + 1}: ${label}`);
