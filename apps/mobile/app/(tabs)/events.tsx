@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { FlatList, Text, Pressable, StyleSheet, RefreshControl } from "react-native";
+import { FlatList, Text, Pressable, StyleSheet, RefreshControl, View } from "react-native";
 import { router } from "expo-router";
 import { colors, type } from "../../theme";
 import { api, type EventSummary } from "@essentials/api-client";
@@ -27,7 +27,18 @@ export default function EventsFeed() {
       keyExtractor={(e) => e.id}
       contentContainerStyle={{ padding: 16, gap: 12 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.neon} />}
-      ListHeaderComponent={<Text style={[type.display, { color: colors.neon, marginBottom: 8 }]}>UPCOMING</Text>}
+      ListHeaderComponent={
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <Text style={[type.display, { color: colors.neon }]}>UPCOMING</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/budgets")}
+            style={s.budgetButton}
+          >
+            <Text style={s.budgetText}>BUDGETS</Text>
+          </Pressable>
+        </View>
+      }
       ListEmptyComponent={<Text style={{ color: colors.muted }}>{error ?? "No upcoming events yet."}</Text>}
       renderItem={({ item }) => (
         <Pressable style={s.card} onPress={() => router.push(`/event/${item.id}`)}>
@@ -42,4 +53,14 @@ export default function EventsFeed() {
 
 const s = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 16 },
+  budgetButton: {
+    borderColor: colors.neon,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  budgetText: { color: colors.neon, fontWeight: "800", fontSize: 11, letterSpacing: 1 },
 });

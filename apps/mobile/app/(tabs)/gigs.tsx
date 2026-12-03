@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { api, ApiError } from "@essentials/api-client";
+import { api, ApiError, type OpenGigEvent } from "@essentials/api-client";
+import { feeContext, formatRand, formatSlotFee, minutesBetween } from "../../lib/money";
 import { paper, type } from "../../theme";
 
 interface Gig {
@@ -15,30 +16,9 @@ interface Gig {
   invoice?: { id: string; number: string; status: string } | null;
 }
 
-interface OpenSlot {
-  id: string;
-  label: string;
-  fee: number;
-  /** Where the slot sits in the night's arc. */
-  role?: string | null;
-  bpmRange?: string | null;
-  taken: boolean;
-  applicants: number;
-}
-
-interface OpenEvent {
-  id: string;
-  title: string;
-  date: string;
-  venue: { name: string };
-  slots: OpenSlot[];
-}
-
 interface Earnings {
   totals: { earned: number; invoiced: number; paid: number; outstanding: number; gigs: number };
 }
-
-const rand = (v: number) => `R${v.toLocaleString()}`;
 
 const statusColor = (status: string) =>
   status === "confirmed" || status === "completed" || status === "paid"
@@ -53,17 +33,19 @@ const statusColor = (status: string) =>
  */
 export default function Gigs() {
   const [gigs, setGigs] = useState<Gig[]>([]);
-  const [open, setOpen] = useState<OpenEvent[]>([]);
+  const [open, setOpen] = useState<OpenGigEvent[]>([]);
   const [earnings, setEarnings] = useState<Earnings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [applying, setApplying] = useState<string | null>(null);
+  // One slot's pay detail at a time, so a long night stays scannable.
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [gigsRes, openRes, earnRes] = await Promise.allSettled([
       api.get<Gig[]>("/artists/gigs"),
-      api.get<OpenEvent[]>("/artists/gig-calendar"),
+      api.get<OpenGigEvent[]>("/artists/gig-calendar"),
       api.get<Earnings>("/artists/earnings"),
     ]);
 
@@ -137,10 +119,10 @@ export default function Gigs() {
       <View style={s.card}>
         <Text style={s.cardTitle}>MONEY</Text>
         <View style={s.row}>
-          <Stat label="EARNED" value={rand(earnings?.totals.earned ?? 0)} />
-          <Stat label="INVOICED" value={rand(earnings?.totals.invoiced ?? 0)} />
-          <Stat label="PAID" value={rand(earnings?.totals.paid ?? 0)} />
-          <Stat label="STILL OWED" value={rand(earnings?.totals.outstanding ?? 0)} />
+          <Stat label="EARNED" value={formatRand(earnings?.totals.earned ?? 0)} />
+          <Stat label="INVOICED" value={formatRand(earnings?.totals.invoiced ?? 0)} />
+          <Stat label="PAID" value={formatRand(earnings?.totals.paid ?? 0)} />
+          <Stat label="STILL OWED" value={formatRand(earnings?.totals.outstanding ?? 0)} />
         </View>
         <Text style={s.hint}>
           Only a gig the promoter confirms you played is billable — invoice it from the dashboard.
@@ -156,31 +138,61 @@ export default function Gigs() {
               {event.venue.name} · {new Date(event.date).toDateString()}
             </Text>
             <View style={s.slots}>
-              {event.slots.map((slot) => (
-                <Pressable
-                  key={slot.id}
-                  disabled={slot.taken || applying === slot.id}
-                  onPress={() => apply(slot.id)}
-                  style={[
-                    s.slot,
-                    slot.taken ? s.slotTaken : applying === slot.id ? s.slotBusy : null,
-                  ]}
-                >
-                  <Text style={[s.slotText, slot.taken && { color: paper.muted, textDecorationLine: "line-through" }]}>
-                    {slot.label}
-                  </Text>
-                  {slot.role ? (
-                    <Text style={[s.slotRole, slot.taken && { color: paper.muted }]}>
-                      {slot.role}
-                      {slot.bpmRange ? ` · ${slot.bpmRange} BPM` : ""}
-                    </Text>
-                  ) : null}
-                  <Text style={[s.slotFee, slot.taken && { color: paper.muted }]}>
-                    {rand(slot.fee)}
-                    {slot.applicants > 0 && !slot.taken ? ` · ${slot.applicants} applied` : ""}
-                  </Text>
-                </Pressable>
-              ))}
+              {event.slots.map((slot) => {
+                const detail = expanded === slot.id;
+                const minutes = minutesBetween(slot.startsAt, slot.endsAt);
+                return (
+                  <Pressable
+                    key={slot.id}
+                    onPress={() => setExpanded(detail ? null : slot.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: detail }}
+                    accessibilityLabel={`${slot.label}, ${formatSlotFee(slot.fee)}${slot.role ? `, ${slot.role}` : ""}`}
+                    style={[s.slot, slot.taken ? s.slotTaken : null, detail ? s.slotOpen : null]}
+                  >
+                    <View style={s.spread}>
+                      <Text style={[s.slotText, slot.taken && { color: paper.muted, textDecorationLine: "line-through" }]}>
+                        {slot.label}
+                      </Text>
+                      <Text style={[s.slotFee, slot.taken && { color: paper.muted }]}>
+                        {formatSlotFee(slot.fee)}
+                      </Text>
+                    </View>
+                    {slot.role ? (
+                      <Text style={[s.slotRole, slot.taken && { color: paper.muted }]}>
+                        {slot.role}
+                        {slot.bpmRange ? ` · ${slot.bpmRange} BPM` : ""}
+                      </Text>
+                    ) : null}
+
+                    {detail && (
+                      <View style={s.slotDetail}>
+                        {slot.genres ? <Text style={s.meta}>{slot.genres}</Text> : null}
+                        <Text style={s.meta}>{feeContext(slot.fee, minutes)}</Text>
+                        {slot.applicants > 0 && !slot.taken ? (
+                          <Text style={s.meta}>{slot.applicants} applied</Text>
+                        ) : null}
+                        {slot.taken ? (
+                          <Text style={[s.meta, { color: paper.muted }]}>
+                            Taken — this slot is filled.
+                          </Text>
+                        ) : (
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={applying === slot.id}
+                            onPress={() => apply(slot.id)}
+                            style={[s.apply, applying === slot.id && s.slotBusy]}
+                          >
+                            <Text style={s.applyText}>
+                              {applying === slot.id ? "SENDING…" : "APPLY FOR THIS SLOT"}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         ))}
@@ -200,7 +212,7 @@ export default function Gigs() {
               {gig.event.venue?.name ? ` · ${gig.event.venue.name}` : ""}
             </Text>
             <View style={s.spread}>
-              <Text style={s.fee}>{rand(gig.performanceFee)}</Text>
+              <Text style={s.fee}>{formatRand(gig.performanceFee)}</Text>
               <Text style={[s.meta, { color: statusColor(gig.invoice?.status ?? "none") }]}>
                 {gig.invoice
                   ? `${gig.invoice.number} · ${gig.invoice.status}`
@@ -243,20 +255,34 @@ const s = StyleSheet.create({
   eventTitle: { color: paper.text, fontWeight: "700", flexShrink: 1 },
   meta: { color: paper.muted, fontSize: 12 },
   hint: { color: paper.muted, fontSize: 11 },
-  slots: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+  slots: { gap: 8, marginTop: 4 },
   slot: {
     borderWidth: 1,
     borderColor: paper.neon,
     borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    gap: 2,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 4,
+    minHeight: 44,
+    justifyContent: "center",
   },
   slotTaken: { borderColor: paper.border },
+  slotOpen: { borderColor: paper.neon, backgroundColor: paper.bg },
   slotBusy: { opacity: 0.5 },
-  slotText: { color: paper.text, fontWeight: "700", fontSize: 12 },
-  slotRole: { color: paper.muted, fontSize: 10 },
-  slotFee: { color: paper.neon, fontSize: 11 },
+  slotText: { color: paper.text, fontWeight: "700", fontSize: 13 },
+  slotRole: { color: paper.muted, fontSize: 11 },
+  slotFee: { color: paper.neon, fontWeight: "800", fontSize: 12 },
+  slotDetail: { gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: paper.border },
+  apply: {
+    marginTop: 4,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: paper.neon,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+  },
+  applyText: { color: paper.surface, fontWeight: "800", fontSize: 12, letterSpacing: 1 },
   status: { fontSize: 11, fontWeight: "800", textTransform: "uppercase" },
   fee: { color: paper.text, fontWeight: "800" },
   empty: { color: paper.muted, fontSize: 12 },

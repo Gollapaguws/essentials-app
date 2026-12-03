@@ -126,6 +126,57 @@ export interface EventSummary {
   venue: { name: string; lat: number; lng: number; amenities: string[] };
   going: number; capacity: number;
 }
+// ---- promoter planning (mobile slots & budget) ----
+
+/** One planned slot. `label` is the server's UTC "20:00–21:00" string. */
+export interface EventSlotRow {
+  id: string; label: string; fee: number;
+  startsAt: string; endsAt: string;
+  role?: string | null; bpmRange?: string | null; genres?: string | null;
+  taken: boolean; confirmed: boolean;
+  applicants?: number;
+}
+
+/** A night from `GET /events/manage/list` — the row the dashboard's table uses. */
+export interface ManagedEventRow {
+  id: string; title: string; date: string; status: string; capacity: number;
+  venueId: string; venue: { name: string };
+  budget: number; djFeePerHour: number;
+  slotCount: number | null; slotMinutes: number | null; slotStartMinute: number | null;
+  slots: EventSlotRow[];
+  committed: number;
+}
+
+/** One night from `GET /events/budgets`. `remaining` is null when unbudgeted. */
+export interface BudgetNight {
+  id: string; title: string; date: string; venue: string;
+  budget: number; doorFee: number; doorCommitted: number;
+  committed: number; remaining: number | null; overBudget: boolean;
+  slots: number; confirmedSlots: number;
+}
+
+export interface BudgetOverview {
+  nights: BudgetNight[];
+  totals: {
+    nights: number; budget: number; committed: number; remaining: number;
+    overBudgetNights: number; unbudgetedNights: number;
+  };
+}
+
+/** An open slot from `GET /artists/gig-calendar`, as a DJ sees it. */
+export interface OpenGigSlot {
+  id: string; label: string; fee: number;
+  startsAt: string; endsAt: string;
+  role?: string | null; bpmRange?: string | null; genres?: string | null;
+  taken: boolean; applicants: number;
+}
+
+export interface OpenGigEvent {
+  id: string; title: string; date: string;
+  venue: { name: string };
+  slots: OpenGigSlot[];
+}
+
 export interface RsvpResult { status: "attending" | "waitlisted"; going: number; capacity: number }
 export interface DoorPass { eventId: string; qrToken: string; headcount: number }
 export interface LoyaltyStatus { label: string; cycleVisits: number; target: number; remaining: number; freeEntries: number }
