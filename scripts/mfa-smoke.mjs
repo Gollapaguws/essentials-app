@@ -7,7 +7,8 @@
  * Creates a throwaway promoter (Supabase identity + Prisma row), signs in with
  * the dashboard session cookie, enrolls TOTP, verifies a generated code, checks
  * that privileged analytics now answer at aal2, then generates and consumes a
- * recovery code. Always removes the identity, sessions and codes.
+ * recovery code. Always removes the identity, sessions, codes and the promoter
+ * workspace the first authenticated request creates for it.
  *
  * This is the deploy gate for the two things a plain smoke test cannot prove:
  * that a real second factor elevates the session, and that recovery codes are
@@ -108,6 +109,41 @@ function totp(secret) {
   const h = createHmac("sha1", base32(secret)).update(msg).digest();
   const offset = h[h.length - 1] & 0x0f;
   return ((h.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, "0");
+}
+
+/**
+ * The smoke promoter's first authenticated request auto-creates its personal
+ * workspace (slug `promoter-<userId>`). Left behind, that is one empty
+ * "mfa smoke <timestamp> Presents" row per deploy. Delete it when it is empty
+ * and keep it — loudly — if it somehow holds events or venues.
+ */
+async function removeWorkspaces(prisma, userId, email) {
+  const orgs = userId
+    ? await prisma.organisation.findMany({
+        where: { slug: `promoter-${userId}` },
+        select: { id: true, name: true },
+      })
+    : [];
+
+  let removed = 0;
+  for (const org of orgs) {
+    const [events, venues] = await Promise.all([
+      prisma.event.count({ where: { orgId: org.id } }),
+      prisma.venue.count({ where: { orgId: org.id } }),
+    ]);
+    if (events || venues) {
+      console.log(
+        `  kept workspace ${org.name}: ${events} event(s), ${venues} venue(s)`,
+      );
+      continue;
+    }
+    await prisma.organisation.delete({ where: { id: org.id } });
+    removed++;
+  }
+  if (orgs.length === 0) {
+    console.log(`  no workspace was created for ${email}`);
+  }
+  return removed;
 }
 
 async function main() {
@@ -293,6 +329,7 @@ async function main() {
           signal: AbortSignal.timeout(10_000),
         });
       }
+      const removedWorkspaces = await removeWorkspaces(prisma, userId, email);
       if (userId) {
         await prisma.mfaRecoveryCode.deleteMany({ where: { userId } });
         await prisma.dashboardSession.deleteMany({ where: { userId } });
@@ -301,7 +338,9 @@ async function main() {
         await prisma.user.deleteMany({ where: { email } });
       }
       await prisma.$disconnect();
-      console.log(`\nCleanup: removed ${email} and its MFA data`);
+      console.log(
+        `\nCleanup: removed ${email}, its MFA data and ${removedWorkspaces} workspace(s)`,
+      );
     } catch (e) {
       failures++;
       console.error(`\n[CLEANUP FAILED] ${e.message}`);
