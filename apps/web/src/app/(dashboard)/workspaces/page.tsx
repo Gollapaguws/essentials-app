@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { useAuth } from "@/components/AuthProvider";
@@ -76,6 +77,10 @@ export default function WorkspaceRoles() {
   const [orgId, setOrgId] = useState("");
   const [draft, setDraft] = useState<Record<string, MemberRole>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+  const [addEmail, setAddEmail] = useState("");
+  const [addRole, setAddRole] = useState<MemberRole>("guest");
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -91,6 +96,7 @@ export default function WorkspaceRoles() {
   // A different workspace is a different set of unsaved choices.
   useEffect(() => {
     setDraft({});
+    setPendingRemoval(null);
     setError(null);
     setNotice(null);
   }, [orgId]);
@@ -137,6 +143,55 @@ export default function WorkspaceRoles() {
     }
   };
 
+  const addMember = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!orgId || !addEmail.trim()) return;
+
+    setAdding(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const added = await api.post<{ user: { id: string; email: string } }>(
+        `/platform/organisations/${encodeURIComponent(orgId)}/members`,
+        { email: addEmail.trim(), role: addRole },
+      );
+      // The add route returns the membership, not the member view the table
+      // renders, so refetch instead of guessing at the shape.
+      membersSource.reload();
+      list.reload();
+      setAddEmail("");
+      setAddRole("guest");
+      setNotice(
+        `${added.user.email} was added to ${workspace?.name ?? "this workspace"} as ${
+          ROLE_LABEL[addRole] ?? addRole
+        }.`,
+      );
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not add that account.");
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const removeMember = async (member: Member) => {
+    setBusyId(member.userId);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.del(`/platform/organisations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(member.userId)}`);
+      membersSource.setData((prev) =>
+        prev ? { ...prev, members: prev.members.filter((row) => row.userId !== member.userId) } : prev,
+      );
+      list.reload();
+      setPendingRemoval(null);
+      setNotice(`${member.email} was removed from ${workspace?.name ?? "this workspace"}.`);
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not remove that member.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <>
       <TopNav />
@@ -144,9 +199,9 @@ export default function WorkspaceRoles() {
         <div>
           <h1 className="text-2xl font-black tracking-wide">WORKSPACE ROLES</h1>
           <p className="text-muted text-xs mt-1 max-w-3xl">
-            Change the role a person holds inside one workspace. This does not change their
-            account role or their access to any other workspace; platform admins are not limited by
-            a workspace role.
+            Add an existing account to a workspace, change the role it holds there, or remove it.
+            None of this changes the account's role or its access to any other workspace; platform
+            admins are not limited by a workspace role.
           </p>
         </div>
 
@@ -177,6 +232,52 @@ export default function WorkspaceRoles() {
             {workspace._count.members === 1 ? "" : "s"} · {workspace._count.events} event
             {workspace._count.events === 1 ? "" : "s"}
           </p>
+        )}
+
+        {isAdmin && workspace && (
+          <form onSubmit={addMember} className="border border-line rounded-xl p-4 space-y-3">
+            <p className="text-xs uppercase tracking-widest text-muted">Add an existing account</p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs text-muted">
+                Email
+                <input
+                  type="email"
+                  required
+                  className={`${field} mt-1 block w-64`}
+                  placeholder="person@example.com"
+                  value={addEmail}
+                  onChange={(e) => setAddEmail(e.target.value)}
+                  disabled={adding}
+                />
+              </label>
+              <label className="text-xs text-muted">
+                Workspace role
+                <select
+                  className={`${field} mt-1 block`}
+                  value={addRole}
+                  onChange={(e) => setAddRole(e.target.value as MemberRole)}
+                  disabled={adding}
+                >
+                  {MEMBER_ROLES.map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABEL[role]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="submit"
+                disabled={adding || !addEmail.trim()}
+                className="bg-neon text-bg font-black rounded-lg px-3 py-2 text-[11px] tracking-widest disabled:opacity-40"
+              >
+                {adding ? "ADDING…" : "ADD MEMBER"}
+              </button>
+            </div>
+            <p className="text-muted text-[11px]">
+              The account must already exist; create it on the Users screen first. Adding someone who
+              is already a member changes only their workspace role.
+            </p>
+          </form>
         )}
 
         {notice && <p className="text-neon text-sm">{notice}</p>}
@@ -259,16 +360,44 @@ export default function WorkspaceRoles() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        {!platformAdmin && (
-                          <button
-                            disabled={!changed || busyId === member.userId}
-                            onClick={() => void save(member)}
-                            className="bg-neon text-bg font-black rounded-lg px-3 py-1.5 text-[11px] tracking-widest disabled:opacity-40"
-                          >
-                            {busyId === member.userId ? "SAVING…" : "SAVE"}
-                          </button>
-                        )}
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        {!platformAdmin &&
+                          (pendingRemoval === member.userId ? (
+                            <span className="inline-flex items-center gap-2">
+                              <span className="text-warn text-[11px]">Remove from this workspace?</span>
+                              <button
+                                disabled={busyId === member.userId}
+                                onClick={() => void removeMember(member)}
+                                className="bg-alert text-bg font-black rounded-lg px-3 py-1.5 text-[11px] tracking-widest disabled:opacity-40"
+                              >
+                                {busyId === member.userId ? "REMOVING…" : "REMOVE"}
+                              </button>
+                              <button
+                                disabled={busyId === member.userId}
+                                onClick={() => setPendingRemoval(null)}
+                                className="border border-line rounded-lg px-3 py-1.5 text-[11px] tracking-widest text-muted"
+                              >
+                                KEEP
+                              </button>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-2">
+                              <button
+                                disabled={!changed || busyId === member.userId}
+                                onClick={() => void save(member)}
+                                className="bg-neon text-bg font-black rounded-lg px-3 py-1.5 text-[11px] tracking-widest disabled:opacity-40"
+                              >
+                                {busyId === member.userId ? "SAVING…" : "SAVE"}
+                              </button>
+                              <button
+                                disabled={busyId === member.userId}
+                                onClick={() => setPendingRemoval(member.userId)}
+                                className="border border-line rounded-lg px-3 py-1.5 text-[11px] tracking-widest text-muted hover:text-alert"
+                              >
+                                REMOVE
+                              </button>
+                            </span>
+                          ))}
                       </td>
                     </tr>
                   );

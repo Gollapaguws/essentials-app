@@ -65,11 +65,12 @@ Notable changes to ESSENTIALS. Dates are UTC.
   entitlement gate reads the same row the **Plan & usage** screen shows, which
   now lists overrides, flags overridden usage and lets one be set or cleared.
   See `docs/billing-allowances.md`.
-- **Workspace roles can be changed in the dashboard.** A new **Workspaces**
-  screen (`/workspaces`, admin only) lists each workspace's members and their
-  workspace role; saving calls `PATCH /platform/organisations/:id/members/:userId`.
-  The account role and other memberships are untouched, and a platform admin
-  stays admin in every workspace.
+- **Workspace roles can be managed in the dashboard.** A new **Workspaces**
+  screen (`/workspaces`, admin only) lists each workspace's members, adds an
+  existing account, changes the role it holds there and removes it, through
+  `POST`/`PATCH`/`DELETE /platform/organisations/:id/members[/:userId]`. The
+  account role and other memberships are untouched, and a platform admin stays
+  admin in every workspace.
 - `addMember` no longer requires the workspace role to match the account's
   platform role, and refuses `admin` instead. Migration
   `20261203120000_quota_overrides` creates the table with RLS enabled.
