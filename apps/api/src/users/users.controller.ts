@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { Auth, CurrentUser } from "../common/auth.decorator";
 import type { JwtUser } from "../common/roles.guard";
@@ -49,6 +49,15 @@ export class UsersController {
   @Patch(":id/role")
   setRole(@Param("id") id: string, @Body() dto: SetRoleDto) {
     return this.users.setRole(id, dto);
+  }
+
+  /**
+   * Delete an account outright — sign-in identity included. Refused for the
+   * caller's own account, the last admin, and anyone still promoting events.
+   */
+  @Delete(":id")
+  remove(@Param("id") id: string, @CurrentUser() actor: JwtUser) {
+    return this.users.remove(id, actor);
   }
 
   /** Rename or clear the DJ stage name / venue without changing the role. */
