@@ -41,7 +41,20 @@ interface Workspace {
   name: string;
   slug: string;
   kind: string;
-  _count: { members: number; events: number };
+  _count: { members: number; events: number; venues: number };
+}
+
+interface WorkspaceContents {
+  organisation: { id: string; name: string; slug: string; kind: string };
+  counts: {
+    members: number;
+    events: number;
+    venues: number;
+    bookings: number;
+    invoices: number;
+    promotions: number;
+    socialPosts: number;
+  };
 }
 
 interface Member {
@@ -109,6 +122,13 @@ export default function WorkspaceRoles() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Deleting a workspace destroys everything inside it, so it takes a typed
+  // name and a second look at what goes, not a single click.
+  const [deleting, setDeleting] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [contents, setContents] = useState<WorkspaceContents | null>(null);
+  const [contentsError, setContentsError] = useState<string | null>(null);
 
   // Default to the first workspace, but never overwrite a choice already made.
   useEffect(() => {
@@ -130,6 +150,10 @@ export default function WorkspaceRoles() {
     setPendingRemoval(null);
     setError(null);
     setNotice(null);
+    setDeleteOpen(false);
+    setDeleteConfirm("");
+    setContents(null);
+    setContentsError(null);
   }, [orgId]);
 
   const workspace = workspaces.find((ws) => ws.id === orgId) ?? null;
@@ -274,6 +298,52 @@ export default function WorkspaceRoles() {
     }
   };
 
+  /** Show the blast radius before the admin commits to it. */
+  const openDelete = async () => {
+    if (!orgId) return;
+    setDeleteOpen(true);
+    setDeleteConfirm("");
+    setContents(null);
+    setContentsError(null);
+    try {
+      setContents(
+        await api.get<WorkspaceContents>(
+          `/platform/organisations/${encodeURIComponent(orgId)}/contents`,
+        ),
+      );
+    } catch (err) {
+      setContentsError(errorMessage(err) ?? "Could not count what this workspace holds.");
+    }
+  };
+
+  const deleteWorkspace = async () => {
+    if (!workspace) return;
+    setDeleting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.del<{ name: string; deleted: WorkspaceContents["counts"] }>(
+        `/platform/organisations/${encodeURIComponent(workspace.id)}?confirm=${encodeURIComponent(
+          workspace.name,
+        )}`,
+      );
+      list.setData((prev) => (prev ?? []).filter((row) => row.id !== workspace.id));
+      setOrgId("");
+      setDeleteOpen(false);
+      setNotice(
+        `Workspace “${result.name}” was deleted with ${result.deleted.events} event${
+          result.deleted.events === 1 ? "" : "s"
+        }, ${result.deleted.venues} venue${result.deleted.venues === 1 ? "" : "s"} and ${
+          result.deleted.members
+        } membership${result.deleted.members === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not delete that workspace.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const removeMember = async (member: Member) => {
     setBusyId(member.userId);
     setError(null);
@@ -302,7 +372,9 @@ export default function WorkspaceRoles() {
           <p className="text-muted text-xs mt-1 max-w-3xl">
             Create a workspace for a client, add an existing account to it, change the role it
             holds there, or remove it. None of this changes the account's role or its access to any
-            other workspace; platform admins are not limited by a workspace role.
+            other workspace; platform admins are not limited by a workspace role. Each workspace
+            owns its own artists, venues, door staff and events — deleting one takes all of those
+            with it.
           </p>
         </div>
 
@@ -432,7 +504,8 @@ export default function WorkspaceRoles() {
           <p className="text-muted text-xs">
             <span className="font-mono">{workspace.slug}</span> · {workspace._count.members} member
             {workspace._count.members === 1 ? "" : "s"} · {workspace._count.events} event
-            {workspace._count.events === 1 ? "" : "s"}
+            {workspace._count.events === 1 ? "" : "s"} · {workspace._count.venues} venue
+            {workspace._count.venues === 1 ? "" : "s"}
           </p>
         )}
 
@@ -616,6 +689,79 @@ export default function WorkspaceRoles() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {isAdmin && workspace && (
+          <section className="border border-alert/40 rounded-xl p-4 space-y-3">
+            <p className="text-xs uppercase tracking-widest text-alert">Delete workspace</p>
+            <p className="text-sm">
+              Everything “{workspace.name}” owns goes with it: its events, venues, artist and
+              door bookings, invoices, promotions and social posts. Accounts stay — they just
+              lose this workspace.
+            </p>
+            {!deleteOpen ? (
+              <button
+                type="button"
+                onClick={() => void openDelete()}
+                className="border border-alert rounded-lg px-3 py-2 text-[11px] tracking-widest text-alert hover:bg-alert hover:text-bg"
+              >
+                DELETE WORKSPACE
+              </button>
+            ) : (
+              <div className="border border-line rounded-lg p-3 space-y-3">
+                {contentsError ? (
+                  <p role="alert" className="text-alert text-xs">
+                    {contentsError}
+                  </p>
+                ) : !contents ? (
+                  <p className="text-muted text-xs">Counting what this workspace holds…</p>
+                ) : (
+                  <ul className="text-xs text-muted grid grid-cols-2 sm:grid-cols-3 gap-1">
+                    <li>{contents.counts.events} event(s)</li>
+                    <li>{contents.counts.venues} venue(s)</li>
+                    <li>{contents.counts.members} member(s)</li>
+                    <li>{contents.counts.bookings} booking(s)</li>
+                    <li>{contents.counts.invoices} invoice(s)</li>
+                    <li>{contents.counts.promotions} promotion(s)</li>
+                    <li>{contents.counts.socialPosts} social post(s)</li>
+                  </ul>
+                )}
+                <label className="text-xs text-muted block">
+                  Type <span className="text-alert font-bold">{workspace.name}</span> to confirm
+                  <input
+                    className={`${field} mt-1 block w-72`}
+                    value={deleteConfirm}
+                    onChange={(e) => setDeleteConfirm(e.target.value)}
+                    disabled={deleting}
+                    autoComplete="off"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      deleting || deleteConfirm.trim() !== workspace.name || !contents
+                    }
+                    onClick={() => void deleteWorkspace()}
+                    className="bg-alert text-bg font-black rounded-lg px-3 py-2 text-[11px] tracking-widest disabled:opacity-40"
+                  >
+                    {deleting ? "DELETING…" : "DELETE FOR GOOD"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteOpen(false);
+                      setDeleteConfirm("");
+                    }}
+                    className="border border-line rounded-lg px-3 py-2 text-[11px] tracking-widest text-muted"
+                  >
+                    CANCEL
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         )}
 
         {isAdmin && workspace && (

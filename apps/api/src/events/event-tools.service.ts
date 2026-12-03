@@ -3,6 +3,7 @@ import { prisma, type Event } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import type { Response } from "express";
 import { buildSlots } from "./slots";
+import { deleteEventCascade } from "./event-cascade";
 import { loadNightArc } from "./night-arc";
 import { canManageEvent, eventScope } from "../common/org-scope";
 
@@ -111,27 +112,7 @@ export class EventToolsService {
     if (!event) throw new NotFoundException("Event not found");
     if (!this.canEdit(event, user)) throw new ForbiddenException();
 
-    await prisma.$transaction(async (tx) => {
-      if (event.groupChat) {
-        await tx.groupMessage.deleteMany({ where: { chatId: event.groupChat.id } });
-        await tx.eventGroupChat.delete({ where: { id: event.groupChat.id } });
-      }
-      const promotions = await tx.promotion.findMany({ where: { eventId }, select: { id: true } });
-      await tx.promotionRedemption.deleteMany({ where: { promotionId: { in: promotions.map((p) => p.id) } } });
-      await tx.promotion.deleteMany({ where: { eventId } });
-      const bookings = await tx.artistBooking.findMany({ where: { eventId }, select: { id: true } });
-      await tx.bookingRouteLeg.deleteMany({ where: { bookingId: { in: bookings.map((b) => b.id) } } });
-      await tx.artistBooking.deleteMany({ where: { eventId } });
-      // Door invoices point at door bookings, so they have to go first.
-      const doorInvoices = await tx.doorInvoice.findMany({ where: { booking: { eventId } }, select: { id: true } });
-      await tx.doorInvoiceItem.deleteMany({ where: { invoiceId: { in: doorInvoices.map((i) => i.id) } } });
-      await tx.doorInvoice.deleteMany({ where: { booking: { eventId } } });
-      await tx.doorBooking.deleteMany({ where: { eventId } });
-      await tx.guestList.deleteMany({ where: { eventId } });
-      await tx.match.deleteMany({ where: { eventId } });
-      await tx.doorLog.deleteMany({ where: { eventId } });
-      await tx.event.delete({ where: { id: eventId } });
-    });
+    await prisma.$transaction((tx) => deleteEventCascade(tx, eventId));
     return { ok: true, id: eventId };
   }
 

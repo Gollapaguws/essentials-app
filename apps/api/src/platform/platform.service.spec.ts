@@ -539,3 +539,31 @@ describe("PlatformService role sync", () => {
     );
   });
 });
+
+describe("PlatformService workspace deletion", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("refuses to delete the platform workspace", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-sonus", "SONUS", "sonus", "platform"));
+
+    await expect(service().removeOrganisation("org-sonus", "SONUS")).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it("refuses without the workspace name typed exactly", async () => {
+    db.organisation.findUnique.mockResolvedValue(org("org-1", "thecurator Presents"));
+
+    await expect(service().removeOrganisation("org-1", "thecurator")).rejects.toThrow(
+      /Type the workspace name exactly/,
+    );
+  });
+
+  it("reports a workspace that does not exist", async () => {
+    db.organisation.findUnique.mockResolvedValue(null);
+
+    await expect(service().removeOrganisation("org-missing", "x")).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+});

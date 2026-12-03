@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { ArtistBookingStatus, EventStatus, prisma, type Role } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
+import { deleteEventCascade } from "../events/event-cascade";
 import { eventScope, venueScope } from "../common/org-scope";
 
 export interface OrganisationSummary {
@@ -212,7 +213,7 @@ export class PlatformService {
   async listAll() {
     return prisma.organisation.findMany({
       orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
-      include: { _count: { select: { members: true, events: true } } },
+      include: { _count: { select: { members: true, events: true, venues: true } } },
     });
   }
 
@@ -306,6 +307,162 @@ export class PlatformService {
     const { count } = await prisma.membership.deleteMany({ where: { orgId, userId } });
     this.invalidate(userId);
     return { ok: true, removed: count };
+  }
+
+  /**
+   * Admin: what deleting a workspace would destroy, shown before the confirm.
+   * Every one of these belongs to the workspace — its own nights, rooms, and the
+   * bookings, invoices and posts that hang off them — so the number is the whole
+   * blast radius, not just the event count.
+   */
+  async workspaceContents(orgId: string) {
+    const org = await prisma.organisation.findUnique({
+      where: { id: orgId },
+      include: { _count: { select: { members: true, events: true, venues: true } } },
+    });
+    if (!org) throw new NotFoundException("Organisation not found");
+
+    const [bookings, invoices, doorInvoices, promotions, socialPosts] = await Promise.all([
+      prisma.artistBooking.count({ where: { orgId } }),
+      prisma.invoice.count({ where: { orgId } }),
+      prisma.doorInvoice.count({ where: { orgId } }),
+      prisma.promotion.count({ where: { orgId } }),
+      prisma.socialPost.count({ where: { orgId } }),
+    ]);
+
+    return {
+      organisation: { id: org.id, name: org.name, slug: org.slug, kind: org.kind },
+      counts: {
+        members: org._count.members,
+        events: org._count.events,
+        venues: org._count.venues,
+        bookings,
+        invoices: invoices + doorInvoices,
+        promotions,
+        socialPosts,
+      },
+    };
+  }
+
+  /**
+   * Admin: delete a workspace and everything it owns.
+   *
+   * The caller has to echo the workspace name, because this cannot be undone and
+   * the name is the only thing that proves they picked the workspace they meant.
+   * Data goes in FK order: each night via the shared event cascade, then the
+   * bookings and invoices that outlive their night, then the rooms themselves.
+   * A room still hosting another workspace's night stops the delete rather than
+   * quietly detaching that night from its venue.
+   */
+  async removeOrganisation(orgId: string, confirm?: string, actor?: JwtUser) {
+    const org = await prisma.organisation.findUnique({ where: { id: orgId } });
+    if (!org) throw new NotFoundException("Organisation not found");
+
+    // SONUS is where unowned data and admin memberships live; deleting it would
+    // break the platform rather than remove a customer.
+    if (org.kind === "platform" || org.slug === PLATFORM_ORG_SLUG) {
+      throw new BadRequestException("The platform workspace cannot be deleted.");
+    }
+    if (confirm?.trim() !== org.name) {
+      throw new BadRequestException(
+        `Type the workspace name exactly (“${org.name}”) to confirm deleting it.`,
+      );
+    }
+
+    const eventIds = (
+      await prisma.event.findMany({ where: { orgId }, select: { id: true } })
+    ).map((row) => row.id);
+    const venues = await prisma.venue.findMany({ where: { orgId }, select: { id: true } });
+    const venueIds = venues.map((row) => row.id);
+
+    const counts = {
+      events: eventIds.length,
+      venues: venueIds.length,
+      bookings: await prisma.artistBooking.count({ where: { orgId } }),
+      invoices: await prisma.invoice.count({ where: { orgId } }),
+      doorInvoices: await prisma.doorInvoice.count({ where: { orgId } }),
+      promotions: await prisma.promotion.count({ where: { orgId } }),
+      socialPosts: await prisma.socialPost.count({ where: { orgId } }),
+      streamTargets: await prisma.streamTarget.count({ where: { orgId } }),
+      members: await prisma.membership.count({ where: { orgId } }),
+    };
+
+    await prisma.$transaction(async (tx) => {
+      for (const eventId of eventIds) await deleteEventCascade(tx, eventId);
+
+      // Bookings and invoices can survive their night (or predate workspaces).
+      const bookings = await tx.artistBooking.findMany({
+        where: { orgId },
+        select: { id: true },
+      });
+      const bookingIds = bookings.map((row) => row.id);
+      await tx.bookingRouteLeg.deleteMany({ where: { bookingId: { in: bookingIds } } });
+
+      // An invoice may predate workspaces (orgId null) but still bill a gig here,
+      // and it blocks deleting that booking. Take it by either edge.
+      const invoices = await tx.invoice.findMany({
+        where: { OR: [{ orgId }, { bookingId: { in: bookingIds } }] },
+        select: { id: true },
+      });
+      const invoiceIds = invoices.map((row) => row.id);
+      await tx.invoiceItem.deleteMany({ where: { invoiceId: { in: invoiceIds } } });
+      await tx.payment.deleteMany({ where: { invoiceId: { in: invoiceIds } } });
+      await tx.invoice.deleteMany({ where: { id: { in: invoiceIds } } });
+
+      const doorInvoices = await tx.doorInvoice.findMany({
+        where: { orgId },
+        select: { id: true },
+      });
+      await tx.doorInvoiceItem.deleteMany({
+        where: { invoiceId: { in: doorInvoices.map((row) => row.id) } },
+      });
+      await tx.doorInvoice.deleteMany({ where: { orgId } });
+
+      await tx.artistBooking.deleteMany({ where: { orgId } });
+      await tx.promotion.deleteMany({ where: { orgId } });
+      await tx.socialPost.deleteMany({ where: { orgId } });
+      await tx.streamTarget.deleteMany({ where: { orgId } });
+
+      if (venueIds.length > 0) {
+        // A venue is shared by the nights that use it; deleting one that still
+        // hosts another workspace's night would orphan that night's address.
+        const stillBooked = await tx.event.count({
+          where: { venueId: { in: venueIds } },
+        });
+        if (stillBooked > 0) {
+          throw new BadRequestException(
+            `${stillBooked} event${stillBooked === 1 ? "" : "s"} outside this workspace still use its venue. Move or delete ${stillBooked === 1 ? "it" : "them"} first.`,
+          );
+        }
+        await tx.doorLog.deleteMany({ where: { venueId: { in: venueIds } } });
+        await tx.venue.deleteMany({ where: { id: { in: venueIds } } });
+      }
+
+      // Memberships, subscription counters and overrides cascade with the row.
+      await tx.organisation.delete({ where: { id: orgId } });
+    });
+
+    // The guard caches memberships per person; this workspace no longer exists.
+    this.invalidate();
+
+    await prisma.authEvent
+      .create({
+        data: {
+          // A workspace is not an account, so the trail lives in meta only.
+          kind: "workspace_deleted",
+          meta: {
+            organisationId: org.id,
+            name: org.name,
+            slug: org.slug,
+            ...counts,
+            actor: actor?.email ?? "unknown admin",
+            actorId: actor?.sub ?? null,
+          },
+        },
+      })
+      .catch(() => undefined);
+
+    return { ok: true as const, id: org.id, name: org.name, deleted: counts };
   }
 
   async members(orgId: string) {
