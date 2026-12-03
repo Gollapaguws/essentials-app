@@ -43,6 +43,13 @@ export class PlatformController {
     return this.platform.createOrganisation(dto.name);
   }
 
+  /** The workspace's artists, venues, door staff, events and invoices. */
+  @Get("organisations/:id")
+  @Auth("admin")
+  detail(@Param("id") id: string) {
+    return this.platform.workspaceDetail(id);
+  }
+
   /** What deleting this workspace would destroy, for the confirm step. */
   @Get("organisations/:id/contents")
   @Auth("admin")

@@ -345,6 +345,81 @@ export class PlatformService {
   }
 
   /**
+   * Admin: everything one workspace holds, in a shape the detail screen can
+   * render without one request per card. Artists and door staff come from
+   * memberships; venues, events and invoices are owned by the workspace.
+   */
+  async workspaceDetail(orgId: string) {
+    const org = await prisma.organisation.findUnique({ where: { id: orgId } });
+    if (!org) throw new NotFoundException("Organisation not found");
+
+    const [venues, events, invoices, members] = await Promise.all([
+      prisma.venue.findMany({
+        where: { orgId },
+        select: { id: true, name: true, address: true, capacity: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.event.findMany({
+        where: { orgId },
+        select: {
+          id: true,
+          title: true,
+          date: true,
+          status: true,
+          venue: { select: { name: true } },
+          _count: { select: { artistBookings: true, guestLists: true } },
+        },
+        orderBy: { date: "desc" },
+      }),
+      prisma.invoice.findMany({
+        where: { orgId },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          total: true,
+          venue: { select: { name: true } },
+          artist: { select: { stageName: true } },
+        },
+        orderBy: { number: "desc" },
+      }),
+      prisma.membership.findMany({
+        where: { orgId, role: { in: ["artist", "door"] } },
+        select: {
+          role: true,
+          createdAt: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              artistProfile: { select: { stageName: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+
+    const people = members.map((row) => ({
+      id: row.user.id,
+      name: row.user.artistProfile?.stageName ?? row.user.name,
+      email: row.user.email,
+      role: row.role,
+      joinedAt: row.createdAt,
+    }));
+
+    return {
+      organisation: { id: org.id, name: org.name, slug: org.slug, kind: org.kind },
+      artists: people.filter((row) => row.role === "artist"),
+      doorStaff: people.filter((row) => row.role === "door"),
+      venues,
+      events,
+      invoices,
+    };
+  }
+
+  /**
    * Admin: delete a workspace and everything it owns.
    *
    * The caller has to echo the workspace name, because this cannot be undone and
