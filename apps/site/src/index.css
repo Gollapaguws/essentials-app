@@ -1727,6 +1727,18 @@ a.noir-dj:hover .noir-dj-name {
   box-shadow: 0 0 0 1px #f5efe0;
 }
 
+textarea.noir-field {
+  padding: 12px 14px;
+  min-height: 120px;
+  resize: vertical;
+}
+
+.noir-optional {
+  color: rgba(168, 159, 145, 0.8);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
 .noir-auth-primary,
 .noir-auth-google {
   display: inline-flex;

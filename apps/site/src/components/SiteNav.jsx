@@ -11,6 +11,7 @@ const links = [
   { label: "THE DJS", note: "The roster and their profiles", to: { pathname: "/", hash: "#djs" } },
   { label: "THE COLLECTIVE", note: "What the room is for", to: { pathname: "/", hash: "#collective" } },
   { label: "CONTACT", note: "Where to find us", to: { pathname: "/", hash: "#contact" } },
+  { label: "PARTNER WITH US", note: "Run your nights on SONUS", to: "/partner" },
   { label: "WHAT'S NEW", note: "What has landed lately", to: { pathname: "/whats-new" }, member: true },
   { label: "PRIVACY", note: "What we hold and your rights", to: { pathname: "/privacy" } },
 ];

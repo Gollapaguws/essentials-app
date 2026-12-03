@@ -68,6 +68,7 @@ export class SitemapController {
         changefreq: "monthly" as const,
       })),
       { path: "/whats-new", priority: "0.4", changefreq: "weekly" as const },
+      { path: "/partner", priority: "0.4", changefreq: "monthly" as const },
       { path: "/privacy", priority: "0.2", changefreq: "monthly" as const },
     ]);
   }

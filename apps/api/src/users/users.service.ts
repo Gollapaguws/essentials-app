@@ -191,6 +191,54 @@ export class UsersService {
   }
 
   /**
+   * Provision a promoter login straight into an existing workspace — the
+   * approve path for partner applications. Same guarantees as create(): a
+   * confirmed identity, the role row, the reset flag, the audit event and the
+   * account notice; the membership is the only part that differs (an explicit
+   * workspace instead of a derived one). A failed membership must not strand
+   * the account, so it is logged and left for the Workspaces screen.
+   */
+  async provisionPromoterForOrganisation(email: string, orgId: string) {
+    const clean = email.trim().toLowerCase();
+    const initialPassword = temporaryPassword();
+    const authUid = await this.admin.createUser(clean, initialPassword);
+
+    let userId: string;
+    try {
+      const created = await prisma.user.create({
+        data: { email: clean, authUid, role: "promoter", mustResetPassword: true },
+      });
+      userId = created.id;
+    } catch (err) {
+      // No half-provisioned identity: the Supabase user goes back if the row fails.
+      await this.admin.deleteUser(authUid).catch(() => null);
+      throw err;
+    }
+
+    await prisma.authEvent
+      .create({
+        data: {
+          kind: "account_created",
+          userId,
+          email: clean,
+          meta: { role: "promoter", provisioned: true, via: "partner-application" },
+        },
+      })
+      .catch(() => undefined);
+
+    await this.platform
+      .addMember(orgId, clean, "promoter")
+      .catch((err: unknown) =>
+        this.logger.warn(`promoter ${clean} not attached to ${orgId}: ${(err as Error).message}`),
+      );
+
+    // Best-effort: the account exists even if the relay does not take the notice.
+    void this.accountMail.send(clean, { kind: "account-created", role: "promoter" });
+
+    return { userId, email: clean, temporaryPassword: initialPassword };
+  }
+
+  /**
    * Unlock an account that lost its authenticator or password: clear every
    * second factor, set a temporary password, and sign the account out everywhere.
    * The owner picks their own password and enrolls a new authenticator next time.

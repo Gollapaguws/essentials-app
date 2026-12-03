@@ -783,6 +783,7 @@ model Organisation {
   doorInvoices  DoorInvoice[]
   promotions    Promotion[]
   streamTargets StreamTarget[]
+  partnerApplications PartnerApplication[]
   subscription  Subscription?
   usageCounters UsageCounter[]
   quotaOverrides QuotaOverride[]
@@ -899,6 +900,32 @@ model QuotaOverride {
 
   @@unique([orgId, metric])
   @@index([orgId])
+}
+
+/// A promoter's application to run nights on the platform. Submitted from the
+/// public "Partner with us" questionnaire; an admin approves (which creates
+/// the workspace and provisions the promoter login) or rejects it. Kept
+/// forever as the paper trail for why a workspace exists.
+model PartnerApplication {
+  id           String  @id @default(cuid())
+  businessName String
+  contactName  String
+  email        String
+  phone        String?
+  location     String?
+  links        String?
+  about        String
+  /// pending | approved | rejected
+  status         String    @default("pending")
+  organisationId String?
+  decidedBy      String?
+  decidedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
 }
 
 /// Live-room chat under the front-page stream. Anonymous display name, throttled

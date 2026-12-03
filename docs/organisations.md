@@ -91,6 +91,16 @@ Onboarding is part of account creation: `POST /users` accepts an optional
 admins, venue managers and door staff join the platform workspace. Guests and DJs
 need no workspace.
 
+Strangers arrive through the public **Partner with us** questionnaire
+(`POST /site/partner-applications`, throttled, linked from the site menu, front
+page, footer and dashboard sign-in). Each answer is stored as a
+`PartnerApplication` (brand, contact, email, phone, location, links, what they
+run) with a `pending` status. An admin reviews the queue on the **Workspaces**
+screen: YES approves (creates the workspace, attaches the applicant's existing
+promoter account or provisions a promoter login for them) and NO rejects; both
+record who decided and when. The temporary password of a provisioned login is
+shown once on the screen, like a manually created account.
+
 ## First-run checklist
 
 A promoter whose workspace is not fully set up sees a **welcome checklist** at
