@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useSiteContent } from "@/lib/useSiteContent";
 
 export default function SiteFooter() {
@@ -15,6 +16,9 @@ export default function SiteFooter() {
         >
           Newsletter
         </a>
+        <Link className="noir-micro noir-foot-newsletter" to="/partner">
+          Partner with us
+        </Link>
         <span className="noir-micro">{c.footerRight}</span>
       </div>
     </footer>

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useSiteContent } from "@/lib/useSiteContent";
 import { SITE_URL } from "@/lib/apiBase";
 
@@ -68,6 +68,21 @@ export default function Home() {
         <LineupStrip events={content.events} />
         <DjShowcase />
         <ManifestoQuote />
+        <section className="noir-sec">
+          <div className="noir-sec-head">
+            <span className="noir-micro">PARTNER WITH US</span>
+            <h2 className="noir-h2">Run your nights on SONUS.</h2>
+            <p className="noir-pitch">
+              Ticketing, guest list, door and DJ settlements in one room. Tell us about your brand
+              and the crowd you hold down — an administrator reviews every application.
+            </p>
+            <div>
+              <Link className="noir-btn" to="/partner">
+                APPLY TO PARTNER
+              </Link>
+            </div>
+          </div>
+        </section>
       </main>
       <SiteFooter />
     </div>

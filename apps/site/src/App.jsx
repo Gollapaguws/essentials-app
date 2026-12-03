@@ -29,6 +29,7 @@ const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const Privacy = lazy(() => import('./pages/Privacy'));
 const WhatsNew = lazy(() => import('./pages/WhatsNew'));
+const Partner = lazy(() => import('./pages/Partner'));
 
 /**
  * Unknown client route. nginx answers it with the app shell and a 200, so the
@@ -64,6 +65,7 @@ const PublicSite = () => (
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/whats-new" element={<WhatsNew />} />
+        <Route path="/partner" element={<Partner />} />
         <Route path="*" element={<UnknownRoute />} />
       </Routes>
     </Suspense>

@@ -134,6 +134,9 @@ export default function LoginPage() {
       <div className="w-full max-w-md border border-line bg-surface rounded-2xl p-8">
         <h1 className="font-display text-neon text-3xl tracking-[0.18em]">SONUS</h1>
         <p className="text-muted mt-2 text-sm">Dashboard — sign in to continue.</p>
+        <p className="mt-2 text-xs text-muted">
+          Run nights with us? <a className="text-neon underline hover:opacity-80" href="https://essentialsedm.com/partner">Partner with us</a>
+        </p>
         <a
           href="https://essentialsedm.com"
           className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-neon/40 bg-neon/10 px-4 py-3 text-[11px] font-black tracking-[0.18em] text-neon transition hover:border-neon hover:bg-neon/15"

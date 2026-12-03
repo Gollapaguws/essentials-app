@@ -75,6 +75,14 @@ Notable changes to ESSENTIALS. Dates are UTC.
 - `addMember` no longer requires the workspace role to match the account's
   platform role, and refuses `admin` instead. Migration
   `20261203120000_quota_overrides` creates the table with RLS enabled.
+- **Promoters can apply to partner, and an admin decides.** A public
+  **Partner with us** questionnaire (`/partner`, linked from the menu, the front
+  page, the footer and the dashboard sign-in) files a `PartnerApplication` with
+  the brand, contact and reach details an admin needs. The **Workspaces** screen
+  lists the pending applications: YES creates the workspace and either attaches
+  the applicant's existing promoter account or provisions a promoter login for
+  them (the temporary password is shown once); NO records the rejection.
+  Public submit is throttled; review and decision are admin-only.
 
 ### Repo
 

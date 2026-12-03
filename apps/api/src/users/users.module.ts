@@ -9,5 +9,7 @@ import { UsersService } from "./users.service";
   imports: [AuthModule, ArtistsModule, PlatformModule],
   controllers: [UsersController],
   providers: [UsersService],
+  // Partner approvals provision a login into the new workspace.
+  exports: [UsersService],
 })
 export class UsersModule {}

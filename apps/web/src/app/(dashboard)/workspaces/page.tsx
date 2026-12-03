@@ -58,6 +58,25 @@ interface MembersResponse {
   members: Member[];
 }
 
+interface PartnerApplication {
+  id: string;
+  businessName: string;
+  contactName: string;
+  email: string;
+  phone: string | null;
+  location: string | null;
+  links: string | null;
+  about: string;
+  createdAt: string;
+}
+
+interface DecideResult {
+  application: PartnerApplication & { status: string; organisationId: string | null };
+  organisation: { id: string; name: string; slug: string } | null;
+  provisioned: { email: string; temporaryPassword: string } | null;
+  attached: boolean;
+}
+
 const field = "bg-bg border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-neon";
 
 /**
@@ -83,6 +102,11 @@ export default function WorkspaceRoles() {
   const [adding, setAdding] = useState(false);
   const [createName, setCreateName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [decidingId, setDecidingId] = useState<string | null>(null);
+  const [provisioned, setProvisioned] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -95,6 +119,11 @@ export default function WorkspaceRoles() {
     isAdmin && orgId ? `/platform/organisations/${encodeURIComponent(orgId)}/members` : null,
   );
 
+  const applicationsSource = useResource<PartnerApplication[]>(
+    isAdmin ? "/site/partner-applications?status=pending" : null,
+  );
+  const applications = applicationsSource.data ?? [];
+
   // A different workspace is a different set of unsaved choices.
   useEffect(() => {
     setDraft({});
@@ -105,7 +134,7 @@ export default function WorkspaceRoles() {
 
   const workspace = workspaces.find((ws) => ws.id === orgId) ?? null;
   const members = membersSource.data?.members ?? [];
-  const pageError = error ?? list.error ?? membersSource.error;
+  const pageError = error ?? list.error ?? membersSource.error ?? applicationsSource.error;
   const loading = list.loading || membersSource.loading;
 
   const save = async (member: Member) => {
@@ -205,6 +234,46 @@ export default function WorkspaceRoles() {
     }
   };
 
+  /** Approve creates the workspace (and the promoter login when the address is
+   * new); reject just records the decision. Either way the card leaves the
+   * queue, and an approval selects the new workspace below. */
+  const decide = async (application: PartnerApplication, decision: "approve" | "reject") => {
+    setDecidingId(application.id);
+    setError(null);
+    setNotice(null);
+    setProvisioned(null);
+    try {
+      const result = await api.patch<DecideResult>(
+        `/site/partner-applications/${encodeURIComponent(application.id)}`,
+        { decision },
+      );
+      applicationsSource.setData((prev) => (prev ?? []).filter((row) => row.id !== application.id));
+      if (decision === "approve" && result.organisation) {
+        list.reload();
+        setOrgId(result.organisation.id);
+        if (result.provisioned) {
+          setProvisioned({
+            email: result.provisioned.email,
+            password: result.provisioned.temporaryPassword,
+          });
+        }
+        setNotice(
+          `Workspace “${result.organisation.name}” is ready for ${application.contactName} ` +
+            `(${application.email}).` +
+            (result.attached
+              ? ""
+              : " Their account has another role, so it was not attached — add them from Users first."),
+        );
+      } else {
+        setNotice(`Application from ${application.businessName} was rejected.`);
+      }
+    } catch (err) {
+      setError(errorMessage(err) ?? "Could not decide that application.");
+    } finally {
+      setDecidingId(null);
+    }
+  };
+
   const removeMember = async (member: Member) => {
     setBusyId(member.userId);
     setError(null);
@@ -238,6 +307,77 @@ export default function WorkspaceRoles() {
         </div>
 
         {!isAdmin && me && <p className="text-muted text-sm">Admins only.</p>}
+
+        {isAdmin && (
+          <section className="border border-line rounded-xl p-4 space-y-3">
+            <p className="text-xs uppercase tracking-widest text-muted">
+              Partner applications{applications.length > 0 ? ` (${applications.length})` : ""}
+            </p>
+            {applicationsSource.loading ? (
+              <p className="text-muted text-xs">Loading applications…</p>
+            ) : applications.length === 0 ? (
+              <p className="text-muted text-xs">No pending applications.</p>
+            ) : (
+              <ul className="space-y-3">
+                {applications.map((application) => (
+                  <li key={application.id} className="border border-line rounded-lg p-3 space-y-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-bold text-sm">{application.businessName}</p>
+                      <p className="text-muted text-[11px]">
+                        applied {new Date(application.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <p className="text-xs text-muted">
+                      {application.contactName} · {application.email}
+                      {application.phone ? ` · ${application.phone}` : ""}
+                      {application.location ? ` · ${application.location}` : ""}
+                    </p>
+                    {application.links && (
+                      <p className="text-xs text-muted break-all">Links: {application.links}</p>
+                    )}
+                    <p className="text-sm">{application.about}</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        disabled={decidingId === application.id}
+                        onClick={() => void decide(application, "approve")}
+                        className="bg-neon text-bg font-black rounded-lg px-3 py-1.5 text-[11px] tracking-widest disabled:opacity-40"
+                      >
+                        {decidingId === application.id ? "WORKING…" : "YES — CREATE"}
+                      </button>
+                      <button
+                        disabled={decidingId === application.id}
+                        onClick={() => void decide(application, "reject")}
+                        className="border border-line rounded-lg px-3 py-1.5 text-[11px] tracking-widest text-muted hover:text-alert disabled:opacity-40"
+                      >
+                        NO
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {provisioned && (
+              <div className="border border-neon/40 rounded-lg p-3">
+                <p className="text-neon text-sm">Login ready for {provisioned.email}.</p>
+                <p className="text-muted text-xs mt-1">
+                  Temporary password — shown once, passed on by you, changed by them at first sign-in:
+                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <code className="bg-bg border border-line rounded px-2 py-1 text-sm">
+                    {provisioned.password}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard.writeText(provisioned.password)}
+                    className="text-[11px] tracking-widest text-muted hover:text-neon"
+                  >
+                    COPY
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
         {isAdmin && (
           <form onSubmit={createWorkspace} className="border border-line rounded-xl p-4 space-y-3">

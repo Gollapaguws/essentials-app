@@ -11,6 +11,14 @@ import { ChangelogService } from "./changelog.service";
 import { ShareController } from "./share.controller";
 import { ShareService } from "./share.service";
 import { SitemapController } from "./sitemap.controller";
+import { PartnerController } from "./partner.controller";
+import { PartnerService } from "./partner.service";
+import { PlatformModule } from "../platform/platform.module";
+import { UsersModule } from "../users/users.module";
 
-@Module({ controllers: [SiteContentController, LiveChatController, ShareController, SitemapController], providers: [SiteContentService, SiteStatsService, MediaCleanupService, LiveChatService, PublicEventsService, PublicDjsService, ChangelogService, ShareService] })
+@Module({
+  imports: [PlatformModule, UsersModule],
+  controllers: [SiteContentController, LiveChatController, ShareController, SitemapController, PartnerController],
+  providers: [SiteContentService, SiteStatsService, MediaCleanupService, LiveChatService, PublicEventsService, PublicDjsService, ChangelogService, ShareService, PartnerService],
+})
 export class SiteModule {}
