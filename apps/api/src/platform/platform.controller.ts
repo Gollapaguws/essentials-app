@@ -6,6 +6,7 @@ import {
   AddOrganisationMemberDto,
   CreateOrganisationDto,
   UpdateOrganisationMemberDto,
+  UpdateVenueManagerDto,
 } from "./platform.dto";
 import { PlatformService } from "./platform.service";
 
@@ -66,6 +67,17 @@ export class PlatformController {
     @Query("confirm") confirm?: string,
   ) {
     return this.platform.removeOrganisation(id, confirm, user);
+  }
+
+  /** Hand one of the workspace's venues to an account. */
+  @Patch("organisations/:id/venues/:venueId")
+  @Auth("admin")
+  setVenueManager(
+    @Param("id") id: string,
+    @Param("venueId") venueId: string,
+    @Body() dto: UpdateVenueManagerDto,
+  ) {
+    return this.platform.setVenueManager(id, venueId, dto.managerId);
   }
 
   @Get("organisations/:id/members")
