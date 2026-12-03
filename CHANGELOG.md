@@ -25,6 +25,31 @@ Notable changes to ESSENTIALS. Dates are UTC.
   fails below WCAG AA. The brass accent is darkened to `#7d5f10`, which clears
   4.5:1 on paper; the previous `#8a6a12` measured 4.36:1.
 
+### Mobile
+
+- **Promoters can plan a night from the phone.** Event detail now opens a
+  **Slots & budget** screen for promoters and admins: hourly rate (with the
+  dashboard's Free toggle), slot count, slot length, first start and the budget
+  ceiling, plus a per-slot fee override for the headline set. The screen reads
+  the same manage-list row the dashboard table does, and shows the API's refusal
+  verbatim when a plan is frozen by applications or a ceiling is lowered below
+  what is already committed.
+- **DJs can see what a slot pays before applying.** Open slots on the Gigs tab
+  expand in place to show the fee, its time range, the night-arc role, BPM band
+  and genres, with the hourly rate derived from the slot — "R450/h for 1h30".
+  A slot with no rate reads "Fee to be confirmed" rather than R0. Applying is now
+  an explicit button inside the expanded card instead of a tap on the slot.
+- **Every upcoming night's budget in one screen.** A Budgets list from the Events
+  feed shows each night's ceiling, committed, remaining and filled slots, plus
+  totals, with over-budget nights and nights with no ceiling stated in words
+  rather than colour alone.
+- **The money rules are tested.** Fee formatting, slot-plan validation and
+  budget-state derivation live in shared mobile helpers with 33 unit tests, run
+  in CI. Slot times are rendered from the server's UTC label, since plans are
+  built from UTC and a local formatter would shift every card.
+- No API, DTO, Prisma or migration change: this exposes existing endpoints on a
+  second surface.
+
 ### Repo
 
 - `AGENTS.md` and a pull request template record the branch, review and

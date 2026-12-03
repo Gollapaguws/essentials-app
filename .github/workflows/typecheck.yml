@@ -46,6 +46,85 @@ jobs:
       - name: Check for email providers, modules and endpoints
         run: npm run check:no-email
 
+  org-scope:
+    name: Workspace scoping covers every orgId model
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # Reads schema.prisma and apps/api/src/common/org-scope.ts; no install.
+      # A model that gains orgId without a filtered helper fails here instead of
+      # silently returning another workspace's rows. See ADR-001.
+      - name: Check orgId models have scope helpers
+        run: npm run check:org-scope
+
+  contrast:
+    name: WCAG AA contrast
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # Reads the colour tokens straight out of apps/web/src/app/globals.css and
+      # measures every pair the console paints. No install: the script only uses
+      # node:fs. AGENTS.md lists this as required verification, so it gates here.
+      - name: Check colour token pairs
+        run: npm run check:contrast
+
+  migrations:
+    name: Migrations apply cleanly
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Ephemeral service container; this password never leaves the runner.
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: essentials_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/essentials_ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run generate --workspace @essentials/db
+
+      # Every migration must apply to an empty database. deploy-vps.sh runs
+      # check-migrations.mjs against the live database at deploy time; this is
+      # the same check on a throwaway one, so drift is caught in the PR rather
+      # than halfway through a release.
+      - name: Apply all migrations
+        run: npm run migrate:deploy --workspace @essentials/db
+
+      - name: Check schema drift
+        run: node scripts/check-migrations.mjs
+
   typecheck:
     name: Typecheck (api, web, mobile, site)
     runs-on: ubuntu-latest
@@ -106,6 +185,12 @@ jobs:
       - name: Lint mobile
         working-directory: apps/mobile
         run: npm run lint
+
+      # The helpers hold the money, slot-plan and budget rules, so they are
+      # tested even though the app itself still has no component test runner.
+      - name: Test mobile helpers
+        working-directory: apps/mobile
+        run: npm test
 
       - name: Lint site
         working-directory: apps/site

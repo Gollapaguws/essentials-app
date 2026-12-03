@@ -41,6 +41,8 @@ export default function EventDetail() {
   const [chatDraft, setChatDraft] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
   const [sendingChat, setSendingChat] = useState(false);
+  // Only the promoter who runs the night (or an admin) may re-plan it.
+  const [role, setRole] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -86,6 +88,10 @@ export default function EventDetail() {
     setChatError(null);
     load();
     loadChat();
+    api
+      .get<{ user: { role: string | null } }>("/auth/me")
+      .then((me) => setRole(me.user.role))
+      .catch(() => setRole(null));
   }, [id]);
 
   const rsvp = async () => {
@@ -130,6 +136,16 @@ export default function EventDetail() {
           <Text style={{ color: colors.muted, marginTop: 10, fontSize: 12 }}>Location coming soon.</Text>
         )}
       </View>
+
+      {(role === "promoter" || role === "admin") && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push(`/event/${id}/slots`)}
+          style={[s.button, { marginTop: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.neon }]}
+        >
+          <Text style={[s.buttonText, { color: colors.neon }]}>SLOTS &amp; BUDGET</Text>
+        </Pressable>
+      )}
 
       <Text style={{ color: colors.text, marginTop: 16, fontWeight: "800", fontSize: 18 }}>{event.going}/{event.capacity} GOING</Text>
       {event.description && <Text style={{ color: colors.text, marginTop: 12 }}>{event.description}</Text>}
