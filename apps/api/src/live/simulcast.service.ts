@@ -27,14 +27,22 @@ export class SimulcastService implements OnModuleDestroy {
   /** Targets turned off mid-broadcast; their retries must not respawn them. */
   private suppressed = new Set<string>();
 
+  /**
+   * Stream copy, not a re-encode. The host has 2 vCPUs and the live path already
+   * runs a MediaMTX HLS transcode; one x264 encode per platform on top of that
+   * starved the RTSP readers, so MediaMTX dropped them ("write tcp … i/o
+   * timeout") and every push ended about a minute in, mid-broadcast. MediaMTX
+   * serves H.264/AAC and every RTMP ingest here accepts that in FLV, so
+   * passthrough keeps the pushes up for the whole broadcast at almost no CPU.
+   */
   private ffmpegArgs(sourceUrl: string, targetUrl: string) {
     return [
       "-hide_banner", "-loglevel", "error",
-      "-rtsp_transport", "tcp", "-i", sourceUrl,
-      "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
-      "-b:v", "4500k", "-maxrate", "5000k", "-bufsize", "8000k",
-      "-pix_fmt", "yuv420p", "-g", "60",
-      "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+      // RTSP has no -reconnect option in ffmpeg (that is http-only), so a
+      // dropped session ends the push and the retry loop below restarts it.
+      "-rtsp_transport", "tcp",
+      "-i", sourceUrl,
+      "-c", "copy",
       "-f", "flv", targetUrl,
     ];
   }
@@ -103,8 +111,9 @@ export class SimulcastService implements OnModuleDestroy {
       if (this.pushes.get(targetId)?.proc !== proc) return; // replaced/stopped
       this.pushes.delete(targetId);
       const stillOurs = this.generation === generation && this.source === source && !this.suppressed.has(targetId);
-      // the RTSP path may not be publishing yet when the push connects — retry
-      if (attempt < 5 && code !== 0 && stillOurs) {
+      // Retry whenever a push ends while the broadcast is still live — including
+      // code 0, which is how ffmpeg reports the RTSP reader being dropped.
+      if (attempt < 5 && stillOurs) {
         setTimeout(() => {
           if (this.generation === generation && this.source === source &&
               !this.suppressed.has(targetId) && !this.pushes.has(targetId)) {
