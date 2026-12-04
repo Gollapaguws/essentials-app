@@ -36,9 +36,15 @@ export class LiveService implements OnModuleDestroy {
   private sourceProc: ChildProcess | null = null;
   private sourceUrl: string | null = null;
   private broadcaster: LiveBroadcaster | null = null;
+  private readonly simulcastTimer: NodeJS.Timeout;
 
   constructor(simulcast: SimulcastService) {
     this.simulcast = simulcast;
+    // Studio encoders (Meld/OBS) publish straight to MediaMTX, so the API is
+    // never told when that broadcast starts or ends. Reconcile on a timer so
+    // simulcast targets follow any live feed, not just a browser GO LIVE.
+    this.simulcastTimer = setInterval(() => { void this.reconcileSimulcast(); }, 5000);
+    this.simulcastTimer.unref?.();
   }
 
   /** Start the ingest ffmpeg (idempotent). Called on WS connect.
@@ -98,8 +104,49 @@ export class LiveService implements OnModuleDestroy {
     });
     this.ingestProc = proc;
     this.logger.log("ingest ffmpeg started → " + RTSP_PUSH);
-    void this.simulcast?.startAll().then((n) => { if (n) this.logger.log(`simulcast: ${n} platform(s) started`); });
+    void this.reconcileSimulcast();
     return true;
+  }
+
+  /** Whether a studio encoder is publishing into MediaMTX right now. */
+  private studioLive(): boolean {
+    // studio (Meld/OBS) broadcast = live.m3u8 freshly written by mediamtx runOnReady
+    try {
+      const m = statSync(`${HLS_DIR}/live.m3u8`);
+      return Date.now() - m.mtimeMs < 30_000;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * RTSP URLs for the feed currently on air, best first; empty when nothing is
+   * live. A browser GO LIVE publishes to `/essentials`; a studio encoder
+   * publishes to its own key, which MediaMTX may expose under an app name.
+   */
+  simulcastSources(): string[] {
+    if (this.ingestProc && !this.ingestProc.killed) {
+      return [`rtsp://127.0.0.1:8554/${RTSP_PATH}`];
+    }
+    if (!this.studioLive()) return [];
+    const key = process.env.MELD_STREAM_KEY;
+    if (!key) return [];
+    return [`rtsp://127.0.0.1:8554/app/${key}`, `rtsp://127.0.0.1:8554/${key}`];
+  }
+
+  /** Start or stop simulcast pushes to match whatever feed is live. */
+  private async reconcileSimulcast() {
+    const candidates = this.simulcastSources();
+    if (!candidates.length) {
+      this.simulcast?.stopAll();
+      return;
+    }
+    try {
+      const started = await this.simulcast?.startAll(candidates);
+      if (started) this.logger.log(`simulcast: ${started} platform(s) started`);
+    } catch (e) {
+      this.logger.warn(`simulcast: ${(e as Error).message}`);
+    }
   }
 
   /** Append raw bytes of the incoming WebM stream. */
@@ -186,12 +233,7 @@ export class LiveService implements OnModuleDestroy {
 
   status() {
     const live = !!(this.ingestProc && !this.ingestProc.killed);
-    // studio (Meld/OBS) broadcast = live.m3u8 freshly written by mediamtx runOnReady
-    let studioLive = false;
-    try {
-      const m = statSync(`${HLS_DIR}/live.m3u8`);
-      studioLive = Date.now() - m.mtimeMs < 30_000;
-    } catch {}
+    const studioLive = this.studioLive();
     return {
       live,
       studioLive,
@@ -216,6 +258,7 @@ export class LiveService implements OnModuleDestroy {
   }
 
   onModuleDestroy() {
+    clearInterval(this.simulcastTimer);
     this.stopIngest();
     this.stopSource();
   }

@@ -6,8 +6,8 @@ import { api } from "@essentials/api-client";
 import { errorMessage } from "@/lib/errors";
 import { useResource } from "@/hooks/useResource";
 
-interface Target { id: string; platform: string; label: string | null; url: string; enabled: boolean; live: boolean }
-interface LiveStatus { live: boolean; rtspUrl: string; simulcast: Record<string, boolean> }
+interface Target { id: string; platform: string; label: string | null; url: string; enabled: boolean; live: boolean; error: string | null }
+interface LiveStatus { live: boolean; studioLive: boolean; rtspUrl: string; simulcast: Record<string, boolean> }
 
 const PLATFORMS: { key: string; label: string; hint: string }[] = [
   { key: "youtube", label: "YouTube Live", hint: "YouTube Studio → Go live → stream key. URL: rtmp://a.rtmp.youtube.com/live2/<key>" },
@@ -29,12 +29,13 @@ export default function Simulcast() {
   const [form, setForm] = useState({ platform: "youtube", url: "", label: "" });
   const [error, setError] = useState<string | null>(null);
 
-  // Poll only the cheap status endpoint; the target list changes on our own writes.
-  const poll = statusSource.reload;
+  // Poll status and the target list so live badges and push errors stay current.
+  const reloadStatus = statusSource.reload;
+  const reloadTargets = targetsSource.reload;
   useEffect(() => {
-    const id = setInterval(poll, 5000);
+    const id = setInterval(() => { reloadStatus(); reloadTargets(); }, 5000);
     return () => clearInterval(id);
-  }, [poll]);
+  }, [reloadStatus, reloadTargets]);
   const loadError = error ?? targetsSource.error;
 
   const add = async (e: React.FormEvent) => {
@@ -60,9 +61,10 @@ export default function Simulcast() {
       <main className="max-w-4xl mx-auto px-6 py-8 space-y-8">
         <h1 className="text-2xl font-black tracking-wide">MULTI-PLATFORM STREAMING</h1>
         <p className="text-muted text-sm">
-          When you GO LIVE on the front page, the stream is automatically pushed to every enabled
-          platform below. Stream keys stay on the server and are never shown again.
-          {status?.live && <span className="text-neon font-bold"> ● BROADCAST IS LIVE — pushing to {Object.values(status.simulcast ?? {}).filter(Boolean).length} platform(s)</span>}
+          Whenever a broadcast is live — browser GO LIVE or an encoder such as Meld/OBS — the stream
+          is automatically pushed to every enabled platform below. Stream keys stay on the server and
+          are never shown again.
+          {(status?.live || status?.studioLive) && <span className="text-neon font-bold"> ● BROADCAST IS LIVE — pushing to {Object.values(status.simulcast ?? {}).filter(Boolean).length} platform(s)</span>}
         </p>
         {loadError && (
           <p role="alert" className="text-alert text-sm">
@@ -102,6 +104,7 @@ export default function Simulcast() {
                 <th className="text-left px-4 py-3">Push URL</th>
                 <th className="text-left px-4 py-3">Enabled</th>
                 <th className="text-left px-4 py-3">Live</th>
+                <th className="text-left px-4 py-3">Last error</th>
                 <th className="text-left px-4 py-3"></th>
               </tr>
             </thead>
@@ -114,10 +117,11 @@ export default function Simulcast() {
                     <button onClick={() => toggle(t.id)} className={t.enabled ? "text-neon font-bold" : "text-muted"}>{t.enabled ? "ON" : "OFF"}</button>
                   </td>
                   <td className="px-4 py-3">{t.live ? <span className="text-alert font-bold">● LIVE</span> : "—"}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-alert max-w-xs break-words">{t.error ?? "—"}</td>
                   <td className="px-4 py-3"><button onClick={() => remove(t.id)} className="text-alert underline text-xs">Delete</button></td>
                 </tr>
               ))}
-              {!targets.length && <tr><td colSpan={5} className="px-4 py-6 text-center text-muted">No targets yet — add YouTube, TikTok, Mixcloud, Facebook or a custom RTMP.</td></tr>}
+              {!targets.length && <tr><td colSpan={6} className="px-4 py-6 text-center text-muted">No targets yet — add YouTube, TikTok, Mixcloud, Facebook or a custom RTMP.</td></tr>}
             </tbody>
           </table>
         </div>
