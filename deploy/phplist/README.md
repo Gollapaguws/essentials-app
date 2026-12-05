@@ -21,7 +21,7 @@ subscribe page instead of keeping a copy of the audience.
 
 ```bash
 install -d /opt/phplist/data
-cp deploy/phplist/{docker-compose.yml,config.php} /opt/phplist/
+cp deploy/phplist/{docker-compose.yml,config.php,admin-login-alert.php} /opt/phplist/
 cp deploy/phplist/.env.example /opt/phplist/.env
 # Fill in the five secrets, then:
 cd /opt/phplist
@@ -36,6 +36,50 @@ docker compose logs -f phplist   # wait for "phpList ... READY"
 The initial admin is login `admin` with `ADMIN_PASSWORD`; the address in
 `ADMIN_EMAIL` becomes the campaign From address. Those env vars are only read on
 the first boot, when the schema and admin row are created.
+
+## Admin password
+
+The login name is always `admin` — `ADMIN_NAME` is only the display name shown in
+the UI and in the From line, and typing it into the login form fails with
+`Incorrect password`. phpList stores `hash('sha256', $password)` in
+`phplist_admin.password` (unsalted, because `HASH_ALGO` is used for both admin
+passwords and link signing), so rotate it with the same hash rather than plain
+text:
+
+```bash
+cd /opt/phplist && set -a && . ./.env && set +a
+read -rsp 'New admin password: ' NEWPASS; echo
+HASH=$(printf %s "$NEWPASS" | docker compose exec -T phplist php -r \
+  'echo hash("sha256", stream_get_contents(STDIN));')
+docker compose exec -T db mariadb -u"$PHPLIST_DATABASE_USER" \
+  -p"$PHPLIST_DATABASE_PASSWORD" "$PHPLIST_DATABASE_NAME" \
+  -e "UPDATE phplist_admin SET password='$HASH', passwordchanged=CURDATE() WHERE loginname='admin';"
+```
+
+Keep `ADMIN_PASSWORD` in `/opt/phplist/.env` in sync (the compose entrypoint
+re-runs `-pinitialise` on every start, so a stale value would seed the old
+password if the admin table were ever recreated):
+
+```bash
+sed -i "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$NEWPASS|" /opt/phplist/.env
+```
+
+That `sed` breaks on passwords containing `|` or `&`; edit the file by hand in
+that case. No restart is needed — the hash is read per login. Verify through
+nginx, where `1` means the new password worked and anything else means it did
+not:
+
+```bash
+curl -s --resolve newsletters.essentialsedm.com:8443:127.0.0.1 \
+  --data-urlencode 'login=admin' --data-urlencode "password=$NEWPASS" \
+  https://newsletters.essentialsedm.com:8443/lists/admin/ | grep -c Logout
+```
+
+Failed attempts are recorded in `phplist_eventlog` (`invalid login from …`) and
+the login form now shows the reason in a red alert instead of resending the form
+silently: `admin-login-alert.php` is mounted over the theme's `pages/login.php`,
+which phpList looks up before `admin/login.php`. If an upgrade changes the theme
+name, move that mount to the new `admin/ui/<theme>/pages/login.php`.
 
 ## Site URLs
 
@@ -160,3 +204,5 @@ docker compose up -d
 
 The schema upgrade pages are at `/lists/admin/?page=upgrade` after a pull; the
 data volume keeps subscribers, lists and campaigns across container recreation.
+Check that the `admin-login-alert.php` mount still lands in the image's theme
+directory (`admin/ui/phplist-ui-bootlist/pages/`) after a major version bump.
