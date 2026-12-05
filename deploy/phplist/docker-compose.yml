@@ -62,6 +62,9 @@ services:
       - "mail.essentialsedm.com:172.16.9.1"
     volumes:
       - ./config.php:/etc/phplist/config.php:ro
+      # Turn failed logins into a visible alert instead of bare text. Overrides
+      # the theme's login page, which is looked up before admin/login.php.
+      - ./admin-login-alert.php:/var/www/phpList3/public_html/lists/admin/ui/phplist-ui-bootlist/pages/login.php:ro
       # Uploaded campaign images. The bundled artwork stays in lists/images.
       - ./data/uploadimages:/var/www/phpList3/public_html/lists/uploadimages
 
