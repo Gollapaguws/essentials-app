@@ -37,6 +37,38 @@ The initial admin is login `admin` with `ADMIN_PASSWORD`; the address in
 `ADMIN_EMAIL` becomes the campaign From address. Those env vars are only read on
 the first boot, when the schema and admin row are created.
 
+## Site URLs
+
+`config.php` does not hold the public address. phpList stores it in the database
+(`phplist_config`), filled in on first boot from the **container's** `HOSTNAME`
+and `PORT`, which produces values like `website = fedccf60c235:` and
+`preferencesurl = http://fedccf60c235:/lists/?p=preferences`. Those leak into the
+subscribe page and into every campaign's update-preferences and unsubscribe
+links, so set them after the first boot — **Config → Settings** and **Config →
+Subscription settings**, or in one pass:
+
+```bash
+cd /opt/phplist && set -a && . ./.env && set +a
+docker compose exec -T db mariadb -u"$PHPLIST_DATABASE_USER" \
+  -p"$PHPLIST_DATABASE_PASSWORD" "$PHPLIST_DATABASE_NAME" <<'SQL'
+UPDATE phplist_config SET value='newsletters.essentialsedm.com' WHERE item='website';
+UPDATE phplist_config SET value='essentialsedm.com'             WHERE item='domain';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=subscribe'   WHERE item='subscribeurl';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=preferences' WHERE item='preferencesurl';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=unsubscribe' WHERE item='unsubscribeurl';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=confirm'     WHERE item='confirmationurl';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=forward'     WHERE item='forwardurl';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=donotsend'   WHERE item='blacklisturl';
+UPDATE phplist_config SET value='https://newsletters.essentialsedm.com/lists/?p=vcard'       WHERE item='vcardurl';
+SQL
+```
+
+`website` takes the host **without** a scheme: the URL rows already carry
+`https://`, and a scheme in `website` is what turns them into `http://https://…`.
+`domain` is the mail domain (`essentialsedm.com`) — it is the HELO name and the
+`listmaster@` domain, not the web host. The stored page header (`pageheader`) also
+hard-codes the logo link, so check it after a rebuild.
+
 ## Mail
 
 Copy the block from `postfix-relay.cf` into `/etc/postfix/master.cf`, then:
@@ -80,9 +112,9 @@ offenders unconfirmed.
 ## Public hostname and TLS
 
 1. Add a DNS `A` record for `newsletters.essentialsedm.com` → `72.62.211.31` at
-   the domain's DNS provider (Bluehost). **This is the one step that cannot be
-   done from the VPS** — the Cloudflare token on this host has no access to the
-   `essentialsedm.com` zone.
+   the domain's DNS provider (Hostinger, hPanel → DNS / Nameservers). **This is
+   the one step that cannot be done from the VPS** — the Cloudflare token on this
+   host has no access to the `essentialsedm.com` zone.
 2. Port 443 on this host is a stream-level TLS router
    (`/etc/nginx/stream-conf.d/essentials.conf`) that forwards to
    `127.0.0.1:8443`, so the vhost listens on **8443**, like every other HTTPS
@@ -109,6 +141,8 @@ certonly` succeeds. Certbot's renewal task renews this certificate automatically
 curl -sI http://127.0.0.1:8092/lists/ | head -1             # 200 from phpList
 curl -sI https://newsletters.essentialsedm.com/lists/ | head -1  # 200 via nginx
 curl -sI http://newsletters.essentialsedm.com/lists/ | head -1   # 301 to https
+curl -s https://newsletters.essentialsedm.com/lists/ | grep 'p=preferences'  # public URL, not the container
+curl -s https://newsletters.essentialsedm.com/lists/ | grep 'http://https://' # no output
 docker compose exec phplist phplist -pprocessbounces         # no connection errors
 ```
 
