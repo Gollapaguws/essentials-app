@@ -6,6 +6,10 @@ Notable changes to ESSENTIALS. Dates are UTC.
 
 ### Dashboard
 
+- **Record a past gig.** DJ Applications gains an admin-only form for a DJ who
+  played but was never booked: pick the ended night and slot, choose the DJ —
+  or register them inline — and confirm the fee. It creates a completed booking,
+  so the night's committed spend includes it and the DJ can invoice.
 - **A light console.** The dashboard moves from a black ground to paper: warm
   off-white pages, ink type, hairline rules and a brass accent, in place of the
   neon-on-black panels. Panels are now a rule and space rather than boxes, and
