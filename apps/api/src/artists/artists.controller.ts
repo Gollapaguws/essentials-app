@@ -72,6 +72,16 @@ class MoveSlotDto {
   @IsString() slotId!: string;
 }
 
+class RecordPastGigDto {
+  @IsString() eventId!: string;
+  /** The slot the DJ actually played. It must already have ended. */
+  @IsString() slotId!: string;
+  /** The DJ's artist profile. */
+  @IsString() artistId!: string;
+  /** Defaults to the slot's fee; set it when the agreed fee differed. */
+  @IsOptional() @IsNumber() @Min(0) @Max(1_000_000) performanceFee?: number;
+}
+
 @Controller("artists")
 @UseGuards(SupabaseAuthGuard)
 export class ArtistsController {
@@ -284,6 +294,16 @@ export class ArtistsController {
   @Auth("promoter", "admin")
   move(@CurrentUser() user: JwtUser, @Param("id") id: string, @Body() dto: MoveSlotDto) {
     return this.djBooking.move(user, id, dto.slotId);
+  }
+
+  /**
+   * Admin: record a gig that was played but never booked — the correction path
+   * for an unregistered or unbooked DJ. Creates a completed, payable booking.
+   */
+  @Post("bookings/record-past")
+  @Auth("admin")
+  recordPastGig(@CurrentUser() user: JwtUser, @Body() dto: RecordPastGigDto) {
+    return this.djBooking.recordPastGig(user, dto);
   }
 
   /** Promoter/venue: the gig was played — the second confirmation that unlocks invoicing. */
