@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
+import { useAuth } from "@/components/AuthProvider";
 import { api } from "@essentials/api-client";
 import { errorMessage } from "@/lib/errors";
 
@@ -27,6 +28,8 @@ interface ArtistNote {
 
 interface ArtistDetail {
   id: string;
+  /** The account behind the profile: renaming goes through the admin users API. */
+  userId: string;
   stageName: string;
   bio: string | null;
   imageUrl: string | null;
@@ -58,8 +61,13 @@ const isStale = (iso: string) => Date.now() - new Date(iso).getTime() > NOTE_STA
 /** Promoter: one DJ in full, with the booking history an application is judged against. */
 export default function ArtistDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { me } = useAuth();
+  const isAdmin = me?.user.role === "admin";
   const [artist, setArtist] = useState<ArtistDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stageName, setStageName] = useState("");
+  const [nameState, setNameState] = useState<"idle" | "saving" | "saved">("idle");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [noteUpdatedAt, setNoteUpdatedAt] = useState<string | null>(null);
   const [noteState, setNoteState] = useState<"idle" | "saving" | "saved">("idle");
@@ -71,11 +79,33 @@ export default function ArtistDetailPage() {
       .get<ArtistDetail>(`/artists/${id}`)
       .then((a) => {
         setArtist(a);
+        setStageName(a.stageName);
         setNote(a.note?.body ?? "");
         setNoteUpdatedAt(a.note?.updatedAt ?? null);
       })
       .catch((e) => setError(errorMessage(e)));
   }, [id]);
+
+  /**
+   * The stage name belongs to the account, not the booking: staff rename it
+   * through the admin users API so the profile, lineups and invoices agree.
+   */
+  const saveName = async () => {
+    if (!artist) return;
+    const next = stageName.trim();
+    if (!next || next === artist.stageName) return;
+    setNameState("saving");
+    setNameError(null);
+    try {
+      await api.patch(`/users/${artist.userId}/profile`, { stageName: next });
+      setArtist({ ...artist, stageName: next });
+      setStageName(next);
+      setNameState("saved");
+    } catch (e) {
+      setNameError(errorMessage(e));
+      setNameState("idle");
+    }
+  };
 
   // An empty body clears the note server-side, so the same button both saves and resets.
   const saveNote = async () => {
@@ -115,6 +145,32 @@ export default function ArtistDetailPage() {
                 <p className="text-muted text-sm">
                   {artist.user.name ?? "—"} · {artist.user.email}
                 </p>
+                {isAdmin && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <label htmlFor="stageName" className="text-[11px] uppercase tracking-widest text-muted">
+                      Stage name
+                    </label>
+                    <input
+                      id="stageName"
+                      value={stageName}
+                      maxLength={80}
+                      onChange={(e) => {
+                        setStageName(e.target.value);
+                        setNameState("idle");
+                      }}
+                      className="bg-bg border border-line rounded-lg px-3 py-1.5 text-sm"
+                    />
+                    <button
+                      onClick={saveName}
+                      disabled={nameState === "saving" || !stageName.trim() || stageName.trim() === artist.stageName}
+                      className="bg-neon text-bg font-black rounded-lg px-3 py-1.5 text-xs tracking-widest disabled:opacity-50"
+                    >
+                      {nameState === "saving" ? "SAVING…" : "SAVE NAME"}
+                    </button>
+                    {nameState === "saved" && <span className="text-neon text-xs">Saved</span>}
+                    {nameError && <span className="text-alert text-xs">{nameError}</span>}
+                  </div>
+                )}
                 <p className="text-sm">
                   Travel: R{artist.travelRatePerKm.toLocaleString()}/km
                   {artist.vehicleConsumptionLPer100km
