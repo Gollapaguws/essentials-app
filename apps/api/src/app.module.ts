@@ -28,6 +28,7 @@ import { UserMailModule } from "./user-mail/user-mail.module";
 import { MailModule } from "./mail/mail.module";
 import { PlatformModule } from "./platform/platform.module";
 import { BillingModule } from "./billing/billing.module";
+import { FilesModule } from "./files/files.module";
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { BillingModule } from "./billing/billing.module";
     NotificationsModule,
     SocialPostingModule,
     SearchModule,
+    FilesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

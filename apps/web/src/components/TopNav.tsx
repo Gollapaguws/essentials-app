@@ -164,6 +164,13 @@ const links: NavLink[] = [
     roles: ["admin"],
   },
   {
+    href: "/files",
+    label: "Files",
+    group: "PLATFORM",
+    hint: "Upload files to the server, copy a download link, and delete what is no longer needed.",
+    roles: ["admin"],
+  },
+  {
     href: "/users",
     label: "Users",
     group: "PLATFORM",
