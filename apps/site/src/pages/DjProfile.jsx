@@ -4,6 +4,7 @@ import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import { setPageMeta, shareImage } from "@/lib/share";
 import { API_BASE } from "@/lib/apiBase";
+import { NEWSLETTER_SIGNUP_URL } from "@/lib/newsletter";
 
 const API_URL = API_BASE;
 
@@ -122,9 +123,14 @@ export default function DjProfile() {
                   ) : (
                     <p className="noir-note">
                       No announced dates right now.{" "}
-                      <Link to="/#contact" className="noir-quiet-link">
+                      <a
+                        href={NEWSLETTER_SIGNUP_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="noir-quiet-link"
+                      >
                         Get on the list
-                      </Link>{" "}
+                      </a>{" "}
                       to hear when the next one is.
                     </p>
                   )}

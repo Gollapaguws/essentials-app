@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useSiteContent } from "@/lib/useSiteContent";
+import { NEWSLETTER_SIGNUP_URL } from "@/lib/newsletter";
 
 export default function SiteFooter() {
   const c = useSiteContent();
@@ -10,7 +11,7 @@ export default function SiteFooter() {
         <span className="noir-micro">{c.footerLeft}</span>
         <a
           className="noir-micro noir-foot-newsletter"
-          href="https://newsletters.essentialsedm.com/lists/?p=subscribe"
+          href={NEWSLETTER_SIGNUP_URL}
           target="_blank"
           rel="noreferrer"
         >

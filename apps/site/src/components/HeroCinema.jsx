@@ -1,5 +1,6 @@
 import CosmicBackdrop from "@/components/CosmicBackdrop";
 import { useSiteContent } from "@/lib/useSiteContent";
+import { NEWSLETTER_SIGNUP_URL } from "@/lib/newsletter";
 
 /**
  * The front page's opening frame: the SONUS wordmark over a ringed orb, with the
@@ -37,7 +38,12 @@ export default function HeroCinema() {
           <span className="noir-micro">{billingVenue}</span>
         </div>
 
-        <a href="#contact" className="noir-btn sonus-cta">
+        <a
+          href={NEWSLETTER_SIGNUP_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="noir-btn sonus-cta"
+        >
           {c.ctaLabel}
         </a>
       </div>
