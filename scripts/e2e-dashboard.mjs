@@ -39,6 +39,28 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 
+/**
+ * The login page defaults to the guest Google door; staff email/password lives
+ * behind the Admin link. Open it when the email field is not already there, so
+ * this still proves the page hydrated into a usable sign-in form.
+ */
+async function openStaffForm(page) {
+  try {
+    await page.waitForSelector('input[type="email"]', { timeout: 3_000 });
+    return true;
+  } catch {
+    // Guest view: fall through to the Admin door.
+  }
+  const admin = page.getByRole("button", { name: /^admin$/i }).first();
+  if (await admin.count()) await admin.click().catch(() => null);
+  try {
+    await page.waitForSelector('input[type="email"]', { timeout: TIMEOUT_MS });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const pageErrors = [];
 const consoleErrors = [];
 const assetResponses = [];
@@ -58,12 +80,7 @@ try {
   const login = await page.goto(`${DASHBOARD}/login`, { waitUntil: "domcontentloaded", timeout: TIMEOUT_MS });
   check("login page responds", Boolean(login && login.status() < 400), login ? `HTTP ${login.status()}` : "no response");
 
-  let hydrated = true;
-  try {
-    await page.waitForSelector('input[type="email"]', { timeout: TIMEOUT_MS });
-  } catch {
-    hydrated = false;
-  }
+  const hydrated = await openStaffForm(page);
   check("login form hydrates", hydrated, hydrated ? "email field visible" : "email field never appeared");
 
   const signIn = await page
@@ -112,10 +129,11 @@ try {
   let redirected = true;
   try {
     await page.waitForURL(/\/dashboard\/login/, { timeout: TIMEOUT_MS });
-    await page.waitForSelector('input[type="email"]', { timeout: TIMEOUT_MS });
   } catch {
     redirected = false;
   }
+  // Landing on the login URL is not enough: the form has to be usable there.
+  if (redirected) redirected = await openStaffForm(page);
   check("protected route redirects to login", redirected, redirected ? page.url() : `stuck at ${page.url()}`);
 
   const mimeErrors = consoleErrors.filter((e) => /MIME type|Loading chunk|ChunkLoadError|is not a valid JavaScript/i.test(e));
