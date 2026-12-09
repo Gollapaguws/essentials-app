@@ -5,21 +5,12 @@ import type { JwtUser } from "../common/roles.guard";
 import { canManageEvent, eventScope } from "../common/org-scope";
 import { NotificationsService } from "../notifications/notifications.service";
 
-export const SLOTS = ["day", "evening", "late-night"] as const;
-export type Slot = (typeof SLOTS)[number];
-
-const SLOT_HOURS: Record<Slot, { start: number; end: number }> = {
-  day: { start: 14, end: 20 },
-  evening: { start: 20, end: 24 },
-  "late-night": { start: 0, end: 6 },
-};
-
 /**
  * DJ booking flow:
  * 1. event approved → all artists notified (email + notification), event posted to the front-page lineup
- * 2. artist applies for a slot (day / evening / late-night) → pending ArtistBooking
+ * 2. artist applies for the event (no slot) → pending ArtistBooking
  * 3. promoter notified of the application
- * 4. promoter confirms → booking confirmed, DJ notified
+ * 4. promoter allocates a time slot, then confirms → booking confirmed, DJ notified
  */
 @Injectable()
 export class DjBookingService {
@@ -45,9 +36,9 @@ export class DjBookingService {
         title: `DJ CALL: ${event.title}`,
         body: `${event.venue.name} · ${event.date.toDateString()} — ${
           event.slotCount && event.slotMinutes
-            ? `${event.slotCount} × ${event.slotMinutes} min slots, fees set by the promoter`
-            : "slots open (day / evening / late-night)"
-        }. Apply now.`,
+            ? `${event.slotCount} × ${event.slotMinutes} min slots`
+            : "time slots"
+        }, allocated by the promoter after you apply. Apply now.`,
         link: `${this.appUrl()}/artist`,
         channels: ["inapp", "telegram"],
       },
@@ -56,68 +47,36 @@ export class DjBookingService {
   }
 
   /**
-   * Step 2 — artist applies for a slot.
+   * Step 2 — artist applies for the event.
    *
-   * A slot id is the real contract: the promoter's own slot carries its time and
-   * fee. `eventId` + `slot` stays for events planned before slots existed, whose
-   * rows have none.
+   * There is no slot on the application: the promoter allocates the time slot
+   * (and with it the set time and fee) when they confirm the artist.
    */
-  async apply(user: JwtUser, input: { eventId?: string; slot?: string; slotId?: string }) {
+  async apply(user: JwtUser, input: { eventId?: string }) {
     const profile = await prisma.artistProfile.findUnique({ where: { userId: user.sub } });
     if (!profile) throw new BadRequestException("Create your artist profile first");
+    if (!input.eventId) throw new BadRequestException("eventId is required");
 
-    let event: { id: string; title: string; promoterId: string; date: Date; orgId: string | null };
-    let slotLabel: string;
-    let slotId: string | null = null;
-    let startAt: Date;
-    let endAt: Date;
-    let fee = 0;
+    const event = await prisma.event.findUnique({ where: { id: input.eventId } });
+    if (!event) throw new NotFoundException("Event not found");
+    if (event.status !== "approved" && event.status !== "live") {
+      throw new BadRequestException("This event is not taking applications");
+    }
+    if (event.date.getTime() <= Date.now()) throw new BadRequestException("This event has already started");
 
-    if (input.slotId) {
-      const slot = await prisma.eventSlot.findUnique({ where: { id: input.slotId }, include: { event: true } });
-      if (!slot) throw new NotFoundException("Slot not found");
-      if (slot.event.status !== "approved" && slot.event.status !== "live") {
-        throw new BadRequestException("This event is not taking applications");
-      }
-      if (slot.startsAt.getTime() <= Date.now()) throw new BadRequestException("That slot has already started");
-
-      // The DJ told us they cannot play this day: don't let them apply for it.
-      const dayStart = new Date(slot.startsAt);
-      dayStart.setHours(0, 0, 0, 0);
-      const blackout = await prisma.artistBlackout.findFirst({
-        where: {
-          artistId: profile.id,
-          date: { gte: dayStart, lt: new Date(dayStart.getTime() + 86_400_000) },
-        },
-      });
-      if (blackout) {
-        throw new BadRequestException(
-          `You marked ${slot.startsAt.toDateString()} as unavailable${blackout.reason ? ` (${blackout.reason})` : ""} — remove the blackout to apply.`,
-        );
-      }
-
-      // Applications are a queue, not a claim: a slot takes as many applicants as
-      // want it, and the promoter confirms one. Declining the holder re-opens it.
-      event = slot.event;
-      slotLabel = slot.label;
-      slotId = slot.id;
-      startAt = slot.startsAt;
-      endAt = slot.endsAt;
-      fee = slot.fee;
-    } else {
-      if (!input.eventId) throw new BadRequestException("slotId or eventId is required");
-      const legacySlot = input.slot as Slot;
-      if (!SLOTS.includes(legacySlot)) throw new BadRequestException(`Slot must be one of: ${SLOTS.join(", ")}`);
-
-      const found = await prisma.event.findUnique({ where: { id: input.eventId } });
-      if (!found) throw new NotFoundException("Event not found");
-
-      event = found;
-      slotLabel = legacySlot;
-      const [y, m, d] = [found.date.getUTCFullYear(), found.date.getUTCMonth(), found.date.getUTCDate()];
-      const { start, end } = SLOT_HOURS[legacySlot];
-      startAt = new Date(Date.UTC(y, m, d, start));
-      endAt = end > start ? new Date(Date.UTC(y, m, d, end)) : new Date(Date.UTC(y, m + 1, d, end));
+    // The DJ told us they cannot play this day: don't let them apply for it.
+    const dayStart = new Date(event.date);
+    dayStart.setHours(0, 0, 0, 0);
+    const blackout = await prisma.artistBlackout.findFirst({
+      where: {
+        artistId: profile.id,
+        date: { gte: dayStart, lt: new Date(dayStart.getTime() + 86_400_000) },
+      },
+    });
+    if (blackout) {
+      throw new BadRequestException(
+        `You marked ${event.date.toDateString()} as unavailable${blackout.reason ? ` (${blackout.reason})` : ""} — remove the blackout to apply.`,
+      );
     }
 
     // One application per event. Extra slots are a promoter decision: the DJ
@@ -127,7 +86,7 @@ export class DjBookingService {
     });
     if (existing) {
       throw new ConflictException(
-        "You can only apply for one slot per event. Ask the promoter if you want to be added to another slot.",
+        "You already have an application for this event. Ask the promoter if you want to be added to another slot.",
       );
     }
 
@@ -136,11 +95,11 @@ export class DjBookingService {
         eventId: event.id,
         artistId: profile.id,
         orgId: event.orgId,
-        slot: slotLabel,
-        slotId,
-        startAt,
-        endAt,
-        performanceFee: fee,
+        // No slot yet: the promoter allocates it. The event date keeps the
+        // booking sortable until then.
+        startAt: event.date,
+        endAt: new Date(event.date.getTime() + 6 * 60 * 60 * 1000),
+        performanceFee: 0,
         appliedAt: new Date(),
         status: "pending",
       },
@@ -151,7 +110,7 @@ export class DjBookingService {
     await this.notifications.deliver([event.promoterId], {
       kind: "application",
       title: `DJ application: ${booking.artist.stageName}`,
-      body: `${booking.artist.stageName} applied for ${slotLabel} at ${event.title}. Confirm in your dashboard.`,
+      body: `${booking.artist.stageName} applied for ${event.title}. Allocate a time slot and confirm them in your dashboard.`,
       link: `${this.appUrl()}/applications`,
       channels: ["inapp", "telegram"],
     });
@@ -297,8 +256,15 @@ export class DjBookingService {
     return cancelled;
   }
 
-  /** Step 4 — promoter confirms (or declines) an application. */
-  async decide(user: JwtUser, bookingId: string, confirm: boolean, reason?: string) {
+  /**
+   * Step 4 — promoter confirms (or declines) an application.
+   *
+   * Confirming may allocate the slot in the same action: `slotId` carries the
+   * set time and fee, so the promoter does not have to move the application
+   * first. Without it the booking must already hold a slot (or a legacy
+   * day / evening / late-night label).
+   */
+  async decide(user: JwtUser, bookingId: string, confirm: boolean, reason?: string, slotId?: string) {
     const booking = await prisma.artistBooking.findUnique({
       where: { id: bookingId },
       include: { event: true, artist: { include: { user: { select: { id: true, email: true } } } } },
@@ -308,11 +274,61 @@ export class DjBookingService {
     // that belongs to another workspace stays out of reach.
     if (!canManageEvent(user, booking.event)) throw new ForbiddenException("Not your event");
 
+    let allocation: {
+      slot: string;
+      slotId: string;
+      startAt: Date;
+      endAt: Date;
+      performanceFee: number;
+    } | null = null;
+
+    if (confirm && slotId && slotId !== booking.slotId) {
+      const slot = await prisma.eventSlot.findUnique({ where: { id: slotId } });
+      if (!slot) throw new NotFoundException("Slot not found");
+      if (slot.eventId !== booking.eventId) {
+        throw new BadRequestException("That slot belongs to another event");
+      }
+      if (slot.startsAt.getTime() <= Date.now()) {
+        throw new BadRequestException("That slot has already started");
+      }
+
+      // The same DJ may not end up on two rows for one slot.
+      const duplicate = await prisma.artistBooking.findFirst({
+        where: {
+          eventId: booking.eventId,
+          artistId: booking.artistId,
+          id: { not: booking.id },
+          status: { not: "cancelled" },
+          OR: [{ slotId: slot.id }, { startAt: slot.startsAt }],
+        },
+        select: { id: true },
+      });
+      if (duplicate) throw new ConflictException("That DJ is already on this slot");
+
+      allocation = {
+        slot: slot.label,
+        slotId: slot.id,
+        startAt: slot.startsAt,
+        endAt: slot.endsAt,
+        performanceFee: slot.fee,
+      };
+    }
+
+    const targetSlotId = allocation?.slotId ?? booking.slotId;
+    const targetLabel = allocation?.slot ?? booking.slot;
+    const fee = allocation?.performanceFee ?? booking.performanceFee;
+
+    // A confirmed gig needs a set time and a fee: allocate one, or use a legacy
+    // day / evening / late-night label the booking already carries.
+    if (confirm && !targetSlotId && !targetLabel) {
+      throw new BadRequestException("Choose a time slot to allocate before confirming this artist.");
+    }
+
     // Only one DJ can hold a slot, even though many may apply for it.
-    if (confirm && booking.slotId) {
+    if (confirm && targetSlotId) {
       const holder = await prisma.artistBooking.findFirst({
         where: {
-          slotId: booking.slotId,
+          slotId: targetSlotId,
           id: { not: booking.id },
           status: { in: ["confirmed", "completed"] },
         },
@@ -323,14 +339,19 @@ export class DjBookingService {
       }
     }
 
-    // A decline costs nothing, so only a confirmation has to fit the budget.
-    if (confirm) await this.assertBudgetRoom(booking);
+    // A decline costs nothing, so only a confirmation has to fit the budget —
+    // with the fee of the slot being allocated, not the application's zero.
+    if (confirm) await this.assertBudgetRoom({ ...booking, performanceFee: fee });
 
     const status = confirm ? "confirmed" : "cancelled";
     const note = reason?.trim().slice(0, 500) || null;
     await prisma.artistBooking.update({
       where: { id: bookingId },
-      data: { status, ...(confirm ? {} : { declineReason: note }) },
+      data: {
+        status,
+        ...(confirm ? {} : { declineReason: note }),
+        ...(allocation ?? {}),
+      },
     });
 
     // Declining the only applicant leaves the slot unfilled; everyone else who
@@ -354,7 +375,7 @@ export class DjBookingService {
 
     const title = confirm ? `CONFIRMED — ${booking.event.title}` : `Application declined`;
     const body = confirm
-      ? `You're playing ${booking.event.title} (${booking.slot} slot). ${booking.event.date.toDateString()} — see your gig calendar. ${booking.performanceFee > 0 ? `Fee: ${booking.performanceFee}.` : "This is an unpaid gig."}`
+      ? `You're playing ${booking.event.title} (${targetLabel} slot). ${booking.event.date.toDateString()} — see your gig calendar. ${fee > 0 ? `Fee: ${fee}.` : "This is an unpaid gig."}`
       : `The promoter declined your application for ${booking.event.title}.${note ? ` Reason: ${note}` : ""}`;
     await this.notifications.deliver([booking.artist.userId], {
       kind: confirm ? "confirmed" : "declined",
@@ -554,8 +575,10 @@ export class DjBookingService {
 
     await this.notifications.deliver([booking.artist.userId], {
       kind: booking.status === "confirmed" ? "confirmed" : "application",
-      title: `SLOT CHANGED — ${booking.event.title}`,
-      body: `The promoter moved your ${previousSlot ?? "set"} to ${slot.label} at ${booking.event.title}. Fee: R${slot.fee.toLocaleString()}.`,
+      title: `${previousSlot ? "SLOT CHANGED" : "SLOT ALLOCATED"} — ${booking.event.title}`,
+      body: previousSlot
+        ? `The promoter moved your ${previousSlot} to ${slot.label} at ${booking.event.title}. Fee: R${slot.fee.toLocaleString()}.`
+        : `The promoter allocated ${slot.label} at ${booking.event.title} to you. Fee: R${slot.fee.toLocaleString()}.`,
       link: `${this.appUrl()}/gig-calendar`,
       channels: booking.status === "confirmed" ? ["inapp", "telegram"] : ["inapp"],
     });
@@ -757,8 +780,11 @@ export class DjBookingService {
       const { slots, ...event } = b.event;
       // What the promoter may extend this DJ into: future, not already theirs,
       // and not held by someone else. Pending applicants do not block it.
-      const extendableSlots = (slots ?? [])
-        .filter((slot) => slot.startsAt.getTime() > now)
+      const future = (slots ?? []).filter((slot) => slot.startsAt.getTime() > now);
+      const unallocated = future.filter(
+        (slot) => !slot.bookings.some((row) => row.status === "confirmed" || row.status === "completed"),
+      );
+      const extendableSlots = future
         .filter((slot) => !slot.bookings.some((row) => row.artistId === b.artistId))
         .filter((slot) => !slot.bookings.some((row) => row.status === "confirmed" || row.status === "completed"))
         .map(({ id, label, startsAt, fee, role, bpmRange, genres }) => ({
@@ -773,7 +799,15 @@ export class DjBookingService {
 
       return {
         ...b,
-        event: { ...event, committed: committedByEvent.get(b.eventId) ?? 0, extendableSlots },
+        event: {
+          ...event,
+          committed: committedByEvent.get(b.eventId) ?? 0,
+          extendableSlots,
+          // How much of the night is still free to allocate, so the promoter can
+          // see coverage next to the application they are deciding.
+          slotsTotal: (slots ?? []).length,
+          slotsUnallocated: unallocated.length,
+        },
         note: byArtist.get(b.artistId) ?? null,
       };
     });

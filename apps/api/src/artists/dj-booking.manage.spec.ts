@@ -280,3 +280,111 @@ describe("DjBookingService.move", () => {
     );
   });
 });
+
+describe("DjBookingService.decide — allocating a slot on confirmation", () => {
+  const applyBooking = () =>
+    booking({ slotId: null, slot: null, performanceFee: 0, status: "pending" });
+
+  it("allocates the chosen slot and confirms in one action", async () => {
+    db.artistBooking.findUnique
+      .mockResolvedValueOnce(applyBooking())
+      .mockResolvedValueOnce({ id: "booking-1", status: "confirmed", slotId: "slot-2", performanceFee: 900 });
+    db.artistBooking.update.mockResolvedValue({
+      id: "booking-1",
+      status: "confirmed",
+      slotId: "slot-2",
+      slot: "21:00–22:00",
+      performanceFee: 900,
+    });
+
+    const result = await service().decide(promoter, "booking-1", true, undefined, "slot-2");
+
+    expect(db.eventSlot.findUnique).toHaveBeenCalledWith({ where: { id: "slot-2" } });
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: {
+        status: "confirmed",
+        slot: "21:00–22:00",
+        slotId: "slot-2",
+        startAt: slot().startsAt,
+        endAt: slot().endsAt,
+        performanceFee: 900,
+      },
+    });
+    expect(result).toMatchObject({ slotId: "slot-2", performanceFee: 900 });
+    expect(deliver).toHaveBeenCalledWith(
+      ["artist-user-1"],
+      expect.objectContaining({
+        title: expect.stringContaining("CONFIRMED"),
+        body: expect.stringMatching(/21:00–22:00.*Fee: 900/),
+      }),
+    );
+  });
+
+  it("checks the budget against the allocated slot's fee", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 4500 } });
+
+    await expect(service().decide(promoter, "booking-1", true, undefined, "slot-2")).rejects.toThrow(
+      /over budget/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to confirm without a slot", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+
+    await expect(service().decide(promoter, "booking-1", true)).rejects.toThrow(
+      /choose a time slot/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a slot from another event", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.eventSlot.findUnique.mockResolvedValue(slot({ eventId: "event-2" }));
+
+    await expect(service().decide(promoter, "booking-1", true, undefined, "slot-2")).rejects.toThrow(
+      /belongs to another event/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a slot another DJ already holds", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "other-booking" });
+
+    await expect(service().decide(promoter, "booking-1", true, undefined, "slot-2")).rejects.toThrow(
+      /already holds that slot/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("still confirms a legacy booking that carries a day label", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(
+      booking({ slotId: null, slot: "evening", performanceFee: 500, status: "pending" }),
+    );
+
+    await service().decide(promoter, "booking-1", true);
+
+    expect(db.eventSlot.findUnique).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: { status: "confirmed" },
+    });
+  });
+
+  it("ignores a slot when declining", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+
+    await service().decide(promoter, "booking-1", false, "Not the right fit", "slot-2");
+
+    expect(db.eventSlot.findUnique).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: { status: "cancelled", declineReason: "Not the right fit" },
+    });
+  });
+});

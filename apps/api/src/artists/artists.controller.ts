@@ -38,11 +38,8 @@ export class StandardTravelRateDto {
 }
 
 class ApplyDto {
-  /** Preferred: the promoter-defined slot, with its own time and fee. */
-  @IsOptional() @IsString() slotId?: string;
-  /** Legacy path for events planned before slots existed. */
-  @IsOptional() @IsString() eventId?: string;
-  @IsOptional() @IsString() slot?: "day" | "evening" | "late-night";
+  /** The event the artist wants to play; the promoter allocates the slot. */
+  @IsString() eventId!: string;
 }
 
 class NoteDto {
@@ -60,6 +57,8 @@ class DecideDto {
   @IsBoolean() confirm!: boolean;
   /** Optional on a decline: the DJ is told why. */
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
+  /** Confirming allocates this slot in the same action (time and fee). */
+  @IsOptional() @IsString() slotId?: string;
 }
 
 class ExtendSlotDto {
@@ -241,7 +240,7 @@ export class ArtistsController {
     res.send(ics);
   }
 
-  /** Apply for a slot: day | evening | late-night. */
+  /** Apply for an event. The promoter allocates the time slot. */
   @Post("gig-calendar/apply")
   @HttpCode(200)
   @Auth("artist", "admin")
@@ -261,7 +260,7 @@ export class ArtistsController {
   @HttpCode(200)
   @Auth("promoter", "admin")
   decide(@CurrentUser() user: JwtUser, @Param("id") id: string, @Body() dto: DecideDto) {
-    return this.djBooking.decide(user, id, dto.confirm ?? false, dto.reason);
+    return this.djBooking.decide(user, id, dto.confirm ?? false, dto.reason, dto.slotId);
   }
 
   /** Artist: cancel a pending application and remove it from the promoter's queue. */

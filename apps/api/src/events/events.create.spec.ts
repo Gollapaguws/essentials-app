@@ -11,6 +11,7 @@ jest.mock("@essentials/db", () => ({
     venue: { findUnique: jest.fn() },
     event: { create: jest.fn() },
     eventGroupChat: { create: jest.fn() },
+    promoterNightArc: { findUnique: jest.fn() },
   },
   EventStatus: {
     approved: "approved",
@@ -25,6 +26,7 @@ const db = prisma as unknown as {
   venue: { findUnique: jest.Mock };
   event: { create: jest.Mock };
   eventGroupChat: { create: jest.Mock };
+  promoterNightArc: { findUnique: jest.Mock };
 };
 
 function build() {
@@ -50,6 +52,8 @@ beforeEach(() => {
   db.event.create.mockReset();
   db.eventGroupChat.create.mockReset();
   db.eventGroupChat.create.mockResolvedValue({});
+  db.promoterNightArc.findUnique.mockReset();
+  db.promoterNightArc.findUnique.mockResolvedValue(null);
   db.event.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => ({
     id: "event-1",
     ...data,
@@ -86,6 +90,16 @@ describe("EventsService.create approval", () => {
 
     expect(created).toMatchObject({ status: EventStatus.pending_venue_approval });
     expect(announceApproval).not.toHaveBeenCalled();
+  });
+
+  it("creates ten allocatable slots when no slot plan is sent", async () => {
+    db.venue.findUnique.mockResolvedValue({ id: "venue-1", capacity: 200, managerId: promoter.sub });
+
+    await build().service.create(promoter, input);
+
+    const data = db.event.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ slotCount: 10, slotMinutes: 60, slotStartMinute: 20 * 60 });
+    expect(data.slots.create).toHaveLength(10);
   });
 
   it("stamps the active workspace on the event", async () => {

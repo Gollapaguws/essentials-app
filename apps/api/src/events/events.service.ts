@@ -7,7 +7,7 @@ import { ConfigService } from "@nestjs/config";
 import { LoyaltyService } from "../loyalty/loyalty.service";
 import { DjBookingService } from "../artists/dj-booking.service";
 import { VenuesService } from "../venues/venues.service";
-import { buildSlots, normalizePlan, SLOT_PHASES } from "./slots";
+import { buildSlots, DEFAULT_SLOT_PLAN, normalizePlan, SLOT_PHASES } from "./slots";
 import { canPlanNightArc, loadNightArc, normalizeNightArc, parseNightArc } from "./night-arc";
 import { pageArgs, parsePaging, type Paging } from "../common/paging";
 import {
@@ -365,8 +365,14 @@ export class EventsService {
     if (data.capacity > venue.capacity) throw new BadRequestException(`Capacity exceeds venue max (${venue.capacity})`);
 
     // Validate the promoter's slot plan before anything is written: a bad plan
-    // must not leave a half-created night behind.
-    const plan = normalizePlan(data);
+    // must not leave a half-created night behind. A night created without one
+    // still gets slots the promoter can allocate — ten by default.
+    const plan =
+      normalizePlan(data) ?? {
+        ...DEFAULT_SLOT_PLAN,
+        djFeePerHour: Math.max(0, Math.trunc(Number(data.djFeePerHour ?? 0))),
+        budget: Math.max(0, Math.trunc(Number(data.budget ?? 0))),
+      };
     const { djFeePerHour, budget, slotCount, slotMinutes, slotStart, doorEnabled, doorFee, ...eventData } = data;
     // A disabled door option never carries a fee: the money must not count
     // against the budget for a host nobody is booking.
@@ -389,14 +395,14 @@ export class EventsService {
         orgId: user.orgId ?? null,
         lineup: (data.lineup ?? []) as object,
         status: selfManaged ? EventStatus.approved : EventStatus.pending_venue_approval,
-        djFeePerHour: plan?.djFeePerHour ?? 0,
-        budget: plan?.budget ?? 0,
+        djFeePerHour: plan.djFeePerHour,
+        budget: plan.budget,
         doorEnabled: wantsDoor,
         doorFee: doorCost,
-        slotCount: plan?.slotCount ?? null,
-        slotMinutes: plan?.slotMinutes ?? null,
-        slotStartMinute: plan?.slotStartMinute ?? null,
-        ...(plan ? { slots: { create: buildSlots(date, plan, await loadNightArc(user.sub)) } } : {}),
+        slotCount: plan.slotCount,
+        slotMinutes: plan.slotMinutes,
+        slotStartMinute: plan.slotStartMinute,
+        slots: { create: buildSlots(date, plan, await loadNightArc(user.sub)) },
       },
       include: { slots: { orderBy: { startsAt: "asc" } } },
     });

@@ -50,13 +50,7 @@ interface Gig {
   invoice?: { id: string; number: string; status: string } | null;
 }
 
-const LEGACY_SLOTS = [
-  { key: "day", label: "DAY (14:00–20:00)" },
-  { key: "evening", label: "EVENING (20:00–00:00)" },
-  { key: "late-night", label: "LATE-NIGHT (00:00–06:00)" },
-];
-
-/** DJ flow: open events → choose a slot (time + fee) → apply → promoter confirms → invoice. */
+/** DJ flow: open events → apply for the event → promoter allocates a slot and confirms → invoice. */
 export default function GigCalendar() {
   const openSource = useResource<OpenGig[]>("/artists/gig-calendar");
   const gigsSource = useResource<Gig[]>("/artists/gigs");
@@ -64,8 +58,6 @@ export default function GigCalendar() {
   const open = openSource.data ?? [];
   const gigs = gigsSource.data ?? [];
   const loadError = openSource.error ?? gigsSource.error ?? blackoutsSource.error;
-  // "slot:<id>" for real slots, "legacy:<key>" for pre-slot events.
-  const [picked, setPicked] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -82,17 +74,11 @@ export default function GigCalendar() {
   };
 
   const apply = async (eventId: string) => {
-    const choice = picked[eventId];
-    if (!choice) return;
     setError(null);
     setMsg(null);
     try {
-      if (choice.startsWith("slot:")) {
-        await api.post("/artists/gig-calendar/apply", { slotId: choice.slice(5) });
-      } else {
-        await api.post("/artists/gig-calendar/apply", { eventId, slot: choice.replace("legacy:", "") });
-      }
-      setMsg("Application sent — the promoter will confirm.");
+      await api.post("/artists/gig-calendar/apply", { eventId });
+      setMsg("Application sent — the promoter will allocate a time slot and confirm.");
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -155,7 +141,7 @@ export default function GigCalendar() {
       <PageHeader
         eyebrow="Stage / Bookings"
         title="DJ GIG CALENDAR"
-        description="Pick an open slot, keep your availability honest, and track every application through to the invoice."
+        description="Apply for an open event, keep your availability honest, and track every application through to the invoice."
         actions={
           <DownloadButton
             path="/artists/gigs.ics"
@@ -173,57 +159,20 @@ export default function GigCalendar() {
       )}
 
       <section className="console-panel console-panel-body">
-        <h2 className="console-section-title mb-3">Open events — pick a slot</h2>
+        <h2 className="console-section-title mb-3">Open events — apply to play</h2>
           {open.map((g) => (
             <div key={g.id} className="border-t border-line py-3 space-y-2">
               <p className="font-bold">{g.title} <span className="text-muted text-sm">@ {g.venue.name} · {new Date(g.date).toDateString()}</span></p>
               <div className="flex flex-wrap gap-2 items-center">
-                {g.slots.length ? (
-                  g.slots.map((s) => {
-                    const value = `slot:${s.id}`;
-                    const selected = picked[g.id] === value;
-                    return (
-                      <button
-                        key={s.id}
-                        disabled={s.taken}
-                        onClick={() => setPicked({ ...picked, [g.id]: value })}
-                        className={`text-xs rounded-lg px-3 py-2 border ${s.taken ? "border-line text-muted line-through" : selected ? "border-neon text-neon" : "border-line text-muted"}`}
-                        title={
-                          s.taken
-                            ? "Another DJ holds this slot"
-                            : `${[s.bpmRange ? `${s.bpmRange} BPM` : null, s.genres].filter(Boolean).join(" · ")} — pays R${s.fee.toLocaleString()}${s.applicants ? ` · ${s.applicants} applied` : ""}`
-                        }
-                      >
-                        <span className="block">
-                          {s.label} · R{s.fee.toLocaleString()}
-                        </span>
-                        {(s.role || s.bpmRange) && (
-                          <span className="block text-[10px] text-muted">
-                            {[s.role, s.bpmRange ? `${s.bpmRange} BPM` : null].filter(Boolean).join(" · ")}
-                          </span>
-                        )}
-                        {s.applicants > 0 && !s.taken ? ` · ${s.applicants} applied` : ""}
-                      </button>
-                    );
-                  })
-                ) : (
-                  LEGACY_SLOTS.map((s) => {
-                    const value = `legacy:${s.key}`;
-                    return (
-                      <button
-                        key={s.key}
-                        onClick={() => setPicked({ ...picked, [g.id]: value })}
-                        className={`text-xs rounded-lg px-3 py-2 border ${picked[g.id] === value ? "border-neon text-neon" : "border-line text-muted"}`}
-                      >
-                        {s.label}
-                      </button>
-                    );
-                  })
-                )}
+                <span className="text-xs text-muted">
+                  {g.slots.length
+                    ? `${g.slots.length} time slots from ${g.slots[0].label}`
+                    : "Time slots allocated by the promoter"}
+                </span>
                 <button
                   onClick={() => apply(g.id)}
-                  disabled={!picked[g.id]}
-                  className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+                  className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest"
+                  title="Apply for this event — the promoter allocates your time slot"
                 >
                   APPLY
                 </button>
@@ -289,7 +238,7 @@ export default function GigCalendar() {
                 <p className="font-bold">
                   {g.event.title}{" "}
                   <span className="text-muted">
-                    · {g.slot ?? "slot TBA"} · {new Date(g.startAt).toDateString()}
+                    · {g.slot ?? "slot TBA"} · {new Date(g.event.date).toDateString()}
                     {g.event.venue?.name ? ` · ${g.event.venue.name}` : ""}
                   </span>
                 </p>

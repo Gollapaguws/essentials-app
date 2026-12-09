@@ -132,7 +132,7 @@ interface NightArcResponse {
 }
 
 const field = "bg-bg border border-line rounded-lg px-3 py-2";
-const EMPTY_SLOTS: SlotForm = { eventId: null, budget: 5000, djFeePerHour: 500, slotCount: 4, slotMinutes: 60, slotStart: "20:00" };
+const EMPTY_SLOTS: SlotForm = { eventId: null, budget: 5000, djFeePerHour: 500, slotCount: 10, slotMinutes: 60, slotStart: "20:00" };
 
 /** What one slot pays: the per-hour rate times its length. Mirrors the API. */
 const slotFee = (rate: number, minutes: number) => Math.round((rate * minutes) / 60);
@@ -161,7 +161,7 @@ export default function EventManager() {
     capacity: 100,
     budget: 5000,
     djFeePerHour: 500,
-    slotCount: 4,
+    slotCount: 10,
     slotMinutes: 60,
     slotStart: "20:00",
     doorEnabled: false,
@@ -327,7 +327,7 @@ export default function EventManager() {
       budget: event.budget,
       doorEnabled: event.doorEnabled,
       doorFee: event.doorFee,
-      slotCount: event.slotCount ?? 4,
+      slotCount: event.slotCount ?? 10,
       slotMinutes: event.slotMinutes ?? 60,
       slotStart: hhmm(event.slotStartMinute),
       hasPlan: event.slotCount != null,
@@ -377,7 +377,7 @@ export default function EventManager() {
       // Only send a slot plan the night already has, or one the promoter just
       // changed — saving a title must not create slots on a legacy night.
       const plan =
-        hasPlan || slotCount !== 4 || slotMinutes !== 60 || slotStart !== "20:00"
+        hasPlan || slotCount !== 10 || slotMinutes !== 60 || slotStart !== "20:00"
           ? { slotCount, slotMinutes, slotStart }
           : {};
       await api.patch(`/events/${id}`, {
@@ -405,7 +405,7 @@ export default function EventManager() {
       budget: event.budget,
       // 0 is a deliberate free night; only an event with no plan at all gets the R500 default.
       djFeePerHour: event.slotCount ? event.djFeePerHour : 500,
-      slotCount: event.slotCount ?? 4,
+      slotCount: event.slotCount ?? 10,
       slotMinutes: event.slotMinutes ?? 60,
       slotStart: hhmm(event.slotStartMinute),
     });
