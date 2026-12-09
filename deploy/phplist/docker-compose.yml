@@ -46,9 +46,15 @@ services:
       ADMIN_NAME: ${ADMIN_NAME:-ESSENTIALS}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-newsletters@essentialsedm.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
-      # The host Postfix listener created by deploy/phplist/install-relay.sh.
+      # Bulk campaigns relay through an ESP (see README, "Bulk sending").
+      # With PHPLIST_SMTP_USER empty, config.php falls back to the host
+      # Postfix listener for test sends at 172.16.9.1:2525.
       PHPLIST_SMTP_HOST: ${PHPLIST_SMTP_HOST:-172.16.9.1}
       PHPLIST_SMTP_PORT: ${PHPLIST_SMTP_PORT:-2525}
+      PHPLIST_SMTP_USER: ${PHPLIST_SMTP_USER:-}
+      PHPLIST_SMTP_PASSWORD: ${PHPLIST_SMTP_PASSWORD:-}
+      # 'tls' (587 STARTTLS), 'ssl' (465 implicit TLS), or empty for plaintext.
+      PHPLIST_SMTP_SECURE: ${PHPLIST_SMTP_SECURE:-}
       PHPLIST_BOUNCE_ADDRESS: ${PHPLIST_BOUNCE_ADDRESS:-bounce@essentialsedm.com}
       # Dedicated bounce mailbox (Dovecot on this host), polled over IMAPS.
       PHPLIST_BOUNCE_IMAP_HOST: ${PHPLIST_BOUNCE_IMAP_HOST:-mail.essentialsedm.com}
@@ -65,8 +71,21 @@ services:
       # Turn failed logins into a visible alert instead of bare text. Overrides
       # the theme's login page, which is looked up before admin/login.php.
       - ./admin-login-alert.php:/var/www/phpList3/public_html/lists/admin/ui/phplist-ui-bootlist/pages/login.php:ro
+      # Brand the public pages (subscribe, confirm, preferences, unsubscribe)
+      # with the ESSENTIALS theme. The header override is phpList's own file
+      # plus two <link> tags and an `essentials` body class; the CSS layers on
+      # top of bootlist so layout and js still come from phpList.
+      - ./signup-header.php:/var/www/phpList3/public_html/lists/admin/ui/phplist-ui-bootlist/frontendheader.php:ro
+      - ./essentials-signup.css:/var/www/phpList3/public_html/lists/admin/ui/phplist-ui-bootlist/css/essentials-signup.css:ro
+      # Two-step re-permission landing page. Links carry the subscriber's uuid
+      # and only POST changes the list, so mail scanners cannot confirm.
+      - ./repermission-confirm.php:/var/www/phpList3/public_html/repermission-confirm.php:ro
       # Uploaded campaign images. The bundled artwork stays in lists/images.
+      # config.php sets UPLOADIMAGES_DIR to 'uploadimages', which phpList resolves
+      # against lists/. The second mount exposes the same directory at the
+      # public_html/uploadimages path some tooling expects.
       - ./data/uploadimages:/var/www/phpList3/public_html/lists/uploadimages
+      - ./data/uploadimages:/var/www/phpList3/public_html/uploadimages
 
 networks:
   default:
