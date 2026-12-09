@@ -162,6 +162,7 @@ export class LiveController {
   @Auth("admin")
   async targets() {
     const states = this.simulcast.states();
+    const errors = this.simulcast.errors();
     const rows = await prisma.streamTarget.findMany({ orderBy: { createdAt: "asc" } });
     return rows.map((t) => ({
       id: t.id,
@@ -170,6 +171,7 @@ export class LiveController {
       url: t.url.replace(/\/([^/]{4})[^/]*$/, "/…$1"),
       enabled: t.enabled,
       live: !!states[t.id],
+      error: states[t.id] ? null : (errors[t.id] ?? null),
     }));
   }
 
@@ -201,8 +203,11 @@ export class LiveController {
     if (!t) return { ok: false };
     const enabled = !t.enabled;
     await prisma.streamTarget.update({ where: { id }, data: { enabled } });
-    const status = this.live.status();
-    if (enabled && status.live) this.simulcast.startOne(id, t.url);
+    // A studio/encoder broadcast is live too, not only a browser GO LIVE.
+    const candidates = this.live.simulcastSources();
+    // The feed may not be probe-ready the instant the toggle lands; the reconcile
+    // loop will start it within a few seconds, so this is not an error.
+    if (enabled && candidates.length) await this.simulcast.startOne(id, t.url, candidates).catch(() => null);
     else this.simulcast.stopOne(id);
     return { id, enabled };
   }

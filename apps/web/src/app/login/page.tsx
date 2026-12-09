@@ -16,6 +16,9 @@ export default function LoginPage() {
   const [resetSent, setResetSent] = useState(false);
   const [checking, setChecking] = useState(true);
   const [googleBusy, setGoogleBusy] = useState(false);
+  // Guests sign in with Google; staff keep the email and password form, opened
+  // from the Admin link so it is not the default door.
+  const [adminMode, setAdminMode] = useState(false);
   const router = useRouter();
 
   const routeByRole = (me: MeResponse) => {
@@ -89,6 +92,16 @@ export default function LoginPage() {
       setGoogleBusy(false);
       setError("Google sign-in did not start. Try again.");
     }
+  };
+
+  const showAdmin = () => {
+    setError(null);
+    setAdminMode(true);
+  };
+
+  const showGuest = () => {
+    setError(null);
+    setAdminMode(false);
   };
 
   const sendReset = async () => {
@@ -171,7 +184,7 @@ export default function LoginPage() {
           <p className="mt-6 text-xs uppercase tracking-widest text-muted">Checking your session…</p>
         )}
 
-        {!checking && (
+        {!checking && !adminMode && (
           <>
             <button
               type="button"
@@ -186,72 +199,96 @@ export default function LoginPage() {
             </p>
             <div className="mt-5 flex items-center gap-3 text-[10px] uppercase tracking-widest text-muted">
               <span className="h-px flex-1 bg-line" />
-              or use your email
+              <button
+                type="button"
+                onClick={showAdmin}
+                aria-expanded={adminMode}
+                className="uppercase underline hover:text-neon"
+              >
+                Admin
+              </button>
               <span className="h-px flex-1 bg-line" />
             </div>
+            {error && <p className="text-alert text-sm mt-4">{error}</p>}
           </>
         )}
 
-        <form className="mt-6 space-y-4" onSubmit={submit}>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-muted">
-              <label htmlFor="email">Email</label>
-              <InfoTip label="The address on your SONUS account. Staff accounts are created by an admin; guests can sign up on the public site." />
-            </div>
-            <input
-              id="email"
-              className="w-full bg-bg border border-line rounded-lg px-4 py-3 outline-none focus:border-neon"
-              placeholder="you@essentials.example"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-muted">
-              <label htmlFor="password">Password</label>
-              <InfoTip label="At least 12 characters, chosen when the account was created." />
-              <button
-                type="button"
-                onClick={sendReset}
-                className="ml-auto text-[11px] normal-case tracking-normal text-muted underline hover:text-neon"
+        {!checking && adminMode && (
+          <>
+            <p className="mt-6 text-xs text-muted">
+              Admin and promoter accounts sign in with the email and password issued by the team.
+            </p>
+
+            <form className="mt-4 space-y-4" onSubmit={submit}>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-muted">
+                  <label htmlFor="email">Email</label>
+                  <InfoTip label="The address on your SONUS account. Staff accounts are created by an admin; guests can sign up on the public site." />
+                </div>
+                <input
+                  id="email"
+                  className="w-full bg-bg border border-line rounded-lg px-4 py-3 outline-none focus:border-neon"
+                  placeholder="you@essentials.example"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-muted">
+                  <label htmlFor="password">Password</label>
+                  <InfoTip label="At least 12 characters, chosen when the account was created." />
+                  <button
+                    type="button"
+                    onClick={sendReset}
+                    className="ml-auto text-[11px] normal-case tracking-normal text-muted underline hover:text-neon"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <input
+                  id="password"
+                  className="w-full bg-bg border border-line rounded-lg px-4 py-3 outline-none focus:border-neon"
+                  placeholder="Password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+              <Tooltip
+                className="w-full"
+                label="Signs in with your email and password. Promoter, venue and admin accounts then need their 6-digit authenticator code."
               >
-                Forgot password?
-              </button>
-            </div>
-            <input
-              id="password"
-              className="w-full bg-bg border border-line rounded-lg px-4 py-3 outline-none focus:border-neon"
-              placeholder="Password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-          <Tooltip
-            className="w-full"
-            label="Signs in with your email and password. Promoter, venue and admin accounts then need their 6-digit authenticator code."
-          >
+                <button
+                  disabled={busy}
+                  className="w-full bg-neon text-bg font-black tracking-widest rounded-lg py-3 hover:opacity-90 disabled:opacity-50"
+                >
+                  {busy ? "WORKING…" : "SIGN IN"}
+                </button>
+              </Tooltip>
+            </form>
+
+            {resetSent && (
+              <p className="text-muted text-xs mt-4">
+                Recovery email sent to {email}. Open it to choose a new password, then sign in here.
+              </p>
+            )}
+
+            {error && <p className="text-alert text-sm mt-4">{error}</p>}
+
             <button
-              disabled={busy}
-              className="w-full bg-neon text-bg font-black tracking-widest rounded-lg py-3 hover:opacity-90 disabled:opacity-50"
+              type="button"
+              onClick={showGuest}
+              className="mt-4 text-[11px] uppercase tracking-widest text-muted underline hover:text-neon"
             >
-              {busy ? "WORKING…" : "SIGN IN"}
+              ← Sign in with Google instead
             </button>
-          </Tooltip>
-        </form>
-
-        {resetSent && (
-          <p className="text-muted text-xs mt-4">
-            Recovery email sent to {email}. Open it to choose a new password, then sign in here.
-          </p>
+          </>
         )}
-
-        {error && <p className="text-alert text-sm mt-4">{error}</p>}
       </div>
     </main>
   );

@@ -47,15 +47,28 @@ function upsertCanonical(href) {
  * title is worse than a generic one, so the default is applied whenever no page
  * claims the route.
  *
- * @param {{ title?: string, description?: string, image?: string, imageAlt?: string, path?: string, type?: string }} [meta]
+ * `brand` and `origin` are for the rooms that are not SONUS: essentialsedm.com
+ * is its own site on the same bundle, so its canonical and its suffix have to
+ * name that page instead of inheriting the label's.
+ *
+ * @param {{ title?: string, description?: string, image?: string, imageAlt?: string, path?: string, type?: string, brand?: string, origin?: string }} [meta]
  */
-export function setPageMeta({ title, description, image, imageAlt, path, type = "website" } = {}) {
+export function setPageMeta({
+  title,
+  description,
+  image,
+  imageAlt,
+  path,
+  type = "website",
+  brand = "SONUS",
+  origin = SITE,
+} = {}) {
   const resolved = {
-    title: title ? `${limit(title, 70)} · SONUS` : DEFAULTS.title,
+    title: title ? `${limit(title, 70)} · ${brand}` : DEFAULTS.title,
     description: limit(description || DEFAULTS.description, 200),
     image: image || DEFAULTS.image,
     imageAlt: imageAlt || DEFAULTS.imageAlt,
-    url: `${SITE}${path ?? DEFAULTS.path}`,
+    url: `${origin}${path ?? DEFAULTS.path}`,
   };
 
   document.title = resolved.title;
@@ -67,7 +80,7 @@ export function setPageMeta({ title, description, image, imageAlt, path, type = 
   // navigation and let that route add its own below.
   setStructuredData(null);
 
-  upsertMeta("property", "og:site_name", "SONUS");
+  upsertMeta("property", "og:site_name", brand);
   upsertMeta("property", "og:type", type);
   upsertMeta("property", "og:title", resolved.title);
   upsertMeta("property", "og:description", resolved.description);

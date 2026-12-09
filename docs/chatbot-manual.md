@@ -408,6 +408,13 @@ open the promoter pages.
   confirmed slot is freed and reopened to the other applicants, and the DJ,
   promoter and anyone waiting are told. A completed gig is refused because it
   is already payable, and cancelling twice sends no duplicate notices.
+- **Record a past gig** on DJ Applications is the correction path for a DJ who
+  played but was never booked. Choose an ended night and slot, pick the DJ (or
+  register them there with a stage name and email — the temporary password is
+  shown once), and confirm the fee. It creates the completed booking, so it
+  counts towards committed spend and the DJ can invoice. A slot that has not
+  ended, a slot another DJ holds, and a DJ who already has a booking on the
+  night are all refused.
 - **Users**: every account with role and email. New accounts can be created with
   a temporary password and a role; the password is shown once and the account
   must choose a new one at first sign-in. Roles are changed here, and take effect

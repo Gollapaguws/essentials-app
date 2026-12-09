@@ -39,7 +39,7 @@ const USER_SELECT = {
   verifiedBadge: true,
   telegramChatId: true,
   createdAt: true,
-  artistProfile: { select: { stageName: true } },
+  artistProfile: { select: { id: true, stageName: true } },
   mailbox: { select: { address: true, status: true } },
   managedVenues: {
     select: { id: true, name: true, capacity: true },
@@ -64,7 +64,7 @@ interface UserRow {
   verifiedBadge: boolean;
   telegramChatId: string | null;
   createdAt: Date;
-  artistProfile: { stageName: string } | null;
+  artistProfile: { id: string; stageName: string } | null;
   mailbox: { address: string; status: string } | null;
   managedVenues: { id: string; name: string; capacity: number }[];
   memberships: {
@@ -86,6 +86,9 @@ function shape(row: UserRow) {
     linked: Boolean(authUid),
     telegram: Boolean(telegramChatId),
     stageName: artistProfile?.stageName ?? null,
+    // The profile id is what a booking points at; the admin past-gig flow needs
+    // it immediately after provisioning a DJ account.
+    artistProfileId: artistProfile?.id ?? null,
     venue: managedVenues[0] ?? null,
     organisation: memberships[0]?.organisation ?? null,
     organisationRole: memberships[0]?.role ?? null,

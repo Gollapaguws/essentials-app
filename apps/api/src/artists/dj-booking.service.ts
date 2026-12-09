@@ -607,6 +607,91 @@ export class DjBookingService {
     return completed;
   }
 
+  /**
+   * Admin: record a gig that has already been played, for a DJ who was never
+   * booked for it. The row is created `completed` — the set happened, so it is
+   * payable immediately — and the DJ is told they can invoice the venue.
+   *
+   * This bypasses the application queue and the "already started" guard on
+   * purpose: it is the correction path for a real night the app missed.
+   */
+  async recordPastGig(
+    user: JwtUser,
+    input: { eventId: string; slotId: string; artistId: string; performanceFee?: number },
+  ) {
+    if (user.role !== "admin") throw new ForbiddenException("Only an admin can record a past gig");
+
+    const slot = await prisma.eventSlot.findUnique({
+      where: { id: input.slotId },
+      include: { event: { include: { venue: { select: { name: true } } } } },
+    });
+    if (!slot) throw new NotFoundException("Slot not found");
+    if (slot.eventId !== input.eventId) {
+      throw new BadRequestException("That slot belongs to another event");
+    }
+    if (slot.endsAt.getTime() > Date.now()) {
+      throw new BadRequestException(
+        "That slot has not finished yet — use the normal application and confirmation flow",
+      );
+    }
+
+    const artist = await prisma.artistProfile.findUnique({
+      where: { id: input.artistId },
+      include: { user: { select: { id: true } } },
+    });
+    if (!artist) throw new NotFoundException("DJ profile not found");
+
+    // A past gig can fill a slot nobody was confirmed for, but it can never sit
+    // alongside another DJ's confirmed or completed set on the same slot.
+    const holder = await prisma.artistBooking.findFirst({
+      where: { slotId: slot.id, status: { in: ["confirmed", "completed"] } },
+      select: { id: true },
+    });
+    if (holder) throw new ConflictException("Another DJ already holds that slot");
+
+    const existing = await prisma.artistBooking.findFirst({
+      where: { eventId: slot.eventId, artistId: artist.id, status: { not: "cancelled" } },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        "That DJ already has a booking on this event — move or extend it instead",
+      );
+    }
+
+    const fee = input.performanceFee ?? slot.fee;
+    if (!Number.isInteger(fee) || fee < 0) {
+      throw new BadRequestException("The fee must be a whole number of rand, and cannot be negative");
+    }
+
+    const now = new Date();
+    const booking = await prisma.artistBooking.create({
+      data: {
+        eventId: slot.eventId,
+        artistId: artist.id,
+        orgId: slot.event.orgId,
+        slot: slot.label,
+        slotId: slot.id,
+        startAt: slot.startsAt,
+        endAt: slot.endsAt,
+        performanceFee: fee,
+        appliedAt: now,
+        status: "completed",
+        completedAt: now,
+      },
+    });
+
+    await this.notifications.deliver([artist.user.id], {
+      kind: "generic",
+      title: `Gig recorded: ${slot.event.title}`,
+      body: `${slot.event.venue.name} — your ${slot.label} set has been recorded as played. You can invoice the venue for R${fee.toLocaleString()} now.`,
+      link: `${this.appUrl()}/earnings`,
+      channels: ["inapp"],
+    });
+
+    return booking;
+  }
+
   /** Promoter: applications for their events, with their own note on each DJ. */
   async applications(user: JwtUser, eventId?: string) {
     const bookings = await prisma.artistBooking.findMany({

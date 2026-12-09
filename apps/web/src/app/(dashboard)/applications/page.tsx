@@ -12,6 +12,7 @@ import { Badge, bookingTone } from "@/components/console/Badge";
 import { EmptyState } from "@/components/console/EmptyState";
 import { useResource } from "@/hooks/useResource";
 import { DoorApplicationsPanel } from "@/components/DoorApplicationsPanel";
+import { PastGigPanel } from "@/components/PastGigPanel";
 
 interface ArtistNote {
   id: string;
@@ -409,6 +410,8 @@ export default function Applications() {
           />
         )}
       </Panel>
+
+      {isAdmin && <PastGigPanel />}
 
       <DoorApplicationsPanel />
     </ConsolePage>
