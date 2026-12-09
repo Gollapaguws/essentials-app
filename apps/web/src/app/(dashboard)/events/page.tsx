@@ -43,6 +43,7 @@ interface EventRow {
 interface ApplicationRow {
   id: string;
   slot?: string | null;
+  slotId?: string | null;
   status: string;
   appliedAt?: string;
   performanceFee: number;
@@ -100,23 +101,9 @@ interface EventEditForm {
   budget: number;
   doorEnabled: boolean;
   doorFee: number;
-  slotCount: number;
-  slotMinutes: number;
-  slotStart: string;
-  /** False for a legacy night with no slot plan: untouched defaults must not create one. */
-  hasPlan: boolean;
 }
 
 const EVENT_STATUSES = ["draft", "pending_venue_approval", "approved", "live", "completed", "cancelled"] as const;
-
-interface SlotForm {
-  eventId: string | null;
-  budget: number;
-  djFeePerHour: number;
-  slotCount: number;
-  slotMinutes: number;
-  slotStart: string;
-}
 
 interface ArcPhase {
   minutes: number;
@@ -132,13 +119,6 @@ interface NightArcResponse {
 }
 
 const field = "bg-bg border border-line rounded-lg px-3 py-2";
-const EMPTY_SLOTS: SlotForm = { eventId: null, budget: 5000, djFeePerHour: 500, slotCount: 10, slotMinutes: 60, slotStart: "20:00" };
-
-/** What one slot pays: the per-hour rate times its length. Mirrors the API. */
-const slotFee = (rate: number, minutes: number) => Math.round((rate * minutes) / 60);
-
-const hhmm = (minutes: number | null) =>
-  minutes == null ? "20:00" : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /** An ISO date as the local value a datetime-local input expects. */
 const localDateTime = (iso: string) => {
@@ -161,16 +141,9 @@ export default function EventManager() {
     capacity: 100,
     budget: 5000,
     djFeePerHour: 500,
-    slotCount: 10,
-    slotMinutes: 60,
-    slotStart: "20:00",
     doorEnabled: false,
     doorFee: 0,
   });
-  // Re-planning an existing night uses the same fields, prefilled from the event.
-  const [slots, setSlots] = useState<SlotForm>(EMPTY_SLOTS);
-  // Per-slot fee overrides, keyed by slot id, for the expanded plan panel.
-  const [slotDrafts, setSlotDrafts] = useState<Record<string, number>>({});
   // One event's editable fields, opened inline from its row.
   const [edit, setEdit] = useState<EventEditForm | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -186,6 +159,8 @@ export default function EventManager() {
   const [appsLoading, setAppsLoading] = useState(false);
   const [appsError, setAppsError] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  // The time the promoter writes when confirming an artist on the inline queue.
+  const [setTimes, setSetTimes] = useState<Record<string, { start: string; end: string }>>({});
   const [deciding, setDeciding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { me } = useAuth();
@@ -310,7 +285,6 @@ export default function EventManager() {
 
   const openEdit = (event: EventRow) => {
     setError(null);
-    setSlots(EMPTY_SLOTS);
     setEdit({
       id: event.id,
       title: event.title,
@@ -327,10 +301,6 @@ export default function EventManager() {
       budget: event.budget,
       doorEnabled: event.doorEnabled,
       doorFee: event.doorFee,
-      slotCount: event.slotCount ?? 10,
-      slotMinutes: event.slotMinutes ?? 60,
-      slotStart: hhmm(event.slotStartMinute),
-      hasPlan: event.slotCount != null,
     });
   };
 
@@ -373,16 +343,9 @@ export default function EventManager() {
     setSavingEdit(true);
     setError(null);
     try {
-      const { id, genres, hasPlan, status, slotCount, slotMinutes, slotStart, ...fields } = edit;
-      // Only send a slot plan the night already has, or one the promoter just
-      // changed — saving a title must not create slots on a legacy night.
-      const plan =
-        hasPlan || slotCount !== 10 || slotMinutes !== 60 || slotStart !== "20:00"
-          ? { slotCount, slotMinutes, slotStart }
-          : {};
+      const { id, genres, status, ...fields } = edit;
       await api.patch(`/events/${id}`, {
         ...fields,
-        ...plan,
         ...(isAdmin ? { status } : {}),
         date: new Date(edit.date).toISOString(),
         genres: genres.split(",").map((g) => g.trim()).filter(Boolean),
@@ -394,44 +357,6 @@ export default function EventManager() {
       setError(errorMessage(err));
     } finally {
       setSavingEdit(false);
-    }
-  };
-
-  const openSlots = (event: EventRow) => {
-    setError(null);
-    setEdit(null);
-    setSlots({
-      eventId: event.id,
-      budget: event.budget,
-      // 0 is a deliberate free night; only an event with no plan at all gets the R500 default.
-      djFeePerHour: event.slotCount ? event.djFeePerHour : 500,
-      slotCount: event.slotCount ?? 10,
-      slotMinutes: event.slotMinutes ?? 60,
-      slotStart: hhmm(event.slotStartMinute),
-    });
-  };
-
-  const saveSlots = async () => {
-    if (!slots.eventId) return;
-    setError(null);
-    try {
-      const { eventId, ...plan } = slots;
-      await api.patch(`/events/${eventId}/slots`, plan);
-      setSlots(EMPTY_SLOTS);
-      load();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  };
-
-  const saveSlotFee = async (slotId: string, current: number) => {
-    if (!slots.eventId) return;
-    setError(null);
-    try {
-      await api.patch(`/events/${slots.eventId}/slots/${slotId}/fee`, { fee: slotDrafts[slotId] ?? current });
-      load();
-    } catch (err) {
-      setError(errorMessage(err));
     }
   };
 
@@ -463,11 +388,15 @@ export default function EventManager() {
     setNotice(null);
     setDeciding(id);
     try {
+      const time = setTimes[id];
       await api.post(`/artists/applications/${id}/decide`, {
         confirm,
         reason: reasons[id]?.trim() || undefined,
+        startTime: confirm ? time?.start || undefined : undefined,
+        endTime: confirm ? time?.end || undefined : undefined,
       });
       setReasons((prev) => ({ ...prev, [id]: "" }));
+      setSetTimes((prev) => ({ ...prev, [id]: { start: "", end: "" } }));
       await loadApplications(eventId);
       await load(); // committed spend and the applicant count moved
     } catch (err) {
@@ -504,20 +433,12 @@ export default function EventManager() {
     }
   };
 
-  const planFee = slotFee(form.djFeePerHour, form.slotMinutes);
-  const planTotal = planFee * form.slotCount;
-  // Door money is part of the same ceiling, not an extra pot.
-  const planDoor = form.doorEnabled ? Math.max(0, form.doorFee) : 0;
-  const planGrandTotal = planTotal + planDoor;
-  const editFee = slotFee(slots.djFeePerHour, slots.slotMinutes);
-  const editTotal = editFee * slots.slotCount;
-
   return (
     <ConsolePage size="xl">
       <PageHeader
         eyebrow="Night ops / Calendar"
         title="EVENT MANAGER"
-        description="Plan the night, price the slots and keep the booking pipeline moving."
+        description="Open the night, price the sets and keep the booking pipeline moving."
         actions={<Badge tone="info">{events.length} nights</Badge>}
       />
       {events.length === PAGE_SIZE && (
@@ -683,7 +604,7 @@ export default function EventManager() {
             <input required type="number" min={1} className={field} placeholder="Capacity" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: +e.target.value })} />
           </div>
 
-          <div className="grid md:grid-cols-5 gap-3 items-end">
+          <div className="grid md:grid-cols-2 gap-3 items-end">
             <div className="text-xs text-muted space-y-1">
               <span>DJ fee / hour (R)</span>
               <div className="flex items-center gap-2">
@@ -707,18 +628,6 @@ export default function EventManager() {
                 </label>
               </div>
             </div>
-            <label className="text-xs text-muted space-y-1">
-              <span>Timeslots</span>
-              <input required type="number" min={1} max={12} className={`${field} w-full`} value={form.slotCount} onChange={(e) => setForm({ ...form, slotCount: +e.target.value })} />
-            </label>
-            <label className="text-xs text-muted space-y-1">
-              <span>Slot length (min)</span>
-              <input required type="number" min={30} max={480} step={15} className={`${field} w-full`} value={form.slotMinutes} onChange={(e) => setForm({ ...form, slotMinutes: +e.target.value })} />
-            </label>
-            <label className="text-xs text-muted space-y-1">
-              <span>First slot starts</span>
-              <input required type="time" className={`${field} w-full`} value={form.slotStart} onChange={(e) => setForm({ ...form, slotStart: e.target.value })} />
-            </label>
             <label className="text-xs text-muted space-y-1">
               <span>Budget ceiling (R)</span>
               <input type="number" min={0} className={`${field} w-full`} value={form.budget} onChange={(e) => setForm({ ...form, budget: +e.target.value })} />
@@ -757,16 +666,13 @@ export default function EventManager() {
           </div>
 
           <p className="text-xs text-muted">
-            {form.slotCount} × {form.slotMinutes} min from {form.slotStart} ·{" "}
+            10 slots open · set times are written when you confirm each artist ·{" "}
             {form.djFeePerHour === 0 ? (
-              <span className="text-neon">free gig — every slot pays R0 and DJs play unpaid</span>
+              <span className="text-neon">free gig — DJs play unpaid</span>
             ) : (
               <>
-                <span className="text-fg">R{planFee.toLocaleString()} per slot</span> · R{planTotal.toLocaleString()} DJs
-                {planDoor > 0 && <> + R{planDoor.toLocaleString()} door</>} · R{planGrandTotal.toLocaleString()} total
-                {form.budget > 0 && (planGrandTotal > form.budget
-                  ? <span className="text-warn"> — plan is R{(planGrandTotal - form.budget).toLocaleString()} above the R{form.budget.toLocaleString()} budget; you can only confirm DJs and door hosts up to the budget</span>
-                  : <span> of R{form.budget.toLocaleString()} budget</span>)}
+                <span className="text-fg">R{form.djFeePerHour.toLocaleString()}/hour</span>
+                {form.budget > 0 && <> · R{form.budget.toLocaleString()} budget ceiling</>}
               </>
             )}
           </p>
@@ -817,8 +723,6 @@ export default function EventManager() {
             </thead>
             <tbody>
               {events.map((e) => {
-                const fee = slotFee(e.djFeePerHour, e.slotMinutes ?? 60);
-                const allocated = fee * (e.slotCount ?? 0);
                 return (
                   <Fragment key={e.id}>
                     <tr
@@ -827,24 +731,16 @@ export default function EventManager() {
                     >
                       <td className="px-4 py-3">
                         <p className="font-bold">{e.title}</p>
-                        {e.slotCount ? (
-                          <p className="text-muted text-xs">
-                            {e.slotCount} × {e.slotMinutes} min ·{" "}
-                            {e.djFeePerHour > 0 ? `R${e.djFeePerHour.toLocaleString()}/h` : "Free gig"} ·{" "}
-                            <span className="text-fg">{e.djFeePerHour > 0 ? `R${fee.toLocaleString()}/slot` : "R0/slot"}</span> · R{e.committed.toLocaleString()} committed
-                            {e.budget > 0 ? ` of R${e.budget.toLocaleString()}` : ""}
-                            {e.doorEnabled && (
-                              <>
-                                {" "}· door R{e.doorFee.toLocaleString()} ({e._count.doorBookings} app{e._count.doorBookings === 1 ? "" : "s"})
-                              </>
-                            )}
-                            {e.budget > 0 && allocated + (e.doorEnabled ? e.doorFee : 0) > e.budget && (
-                              <span className="text-warn"> · plan R{(allocated + (e.doorEnabled ? e.doorFee : 0) - e.budget).toLocaleString()} over budget · confirmations stop at R{e.budget.toLocaleString()}</span>
-                            )}
-                          </p>
-                        ) : (
-                          <p className="text-muted text-xs">No slots planned — DJs see the old day/evening/late-night call.</p>
-                        )}
+                        <p className="text-muted text-xs">
+                          {e.slots.length}/{e.slotCount ?? 10} sets booked ·{" "}
+                          {e.djFeePerHour > 0 ? `R${e.djFeePerHour.toLocaleString()}/h` : "Free gig"} · R{e.committed.toLocaleString()} committed
+                          {e.budget > 0 ? ` of R${e.budget.toLocaleString()}` : ""}
+                          {e.doorEnabled && (
+                            <>
+                              {" "}· door R{e.doorFee.toLocaleString()} ({e._count.doorBookings} app{e._count.doorBookings === 1 ? "" : "s"})
+                            </>
+                          )}
+                        </p>
                       </td>
                       <td className="px-4 py-3 text-muted">{e.venue.name}</td>
                       <td className="px-4 py-3">{new Date(e.date).toLocaleDateString()}</td>
@@ -856,9 +752,6 @@ export default function EventManager() {
                             {edit?.id === e.id ? "Close" : "Edit"}
                           </button>
                         )}
-                        <button onClick={() => (slots.eventId === e.id ? setSlots(EMPTY_SLOTS) : openSlots(e))} className="text-fg underline text-xs">
-                          {slots.eventId === e.id ? "Close" : "Slots & budget"}
-                        </button>
                         <button onClick={() => toggleApplications(e)} className="text-fg underline text-xs">
                           {appsFor === e.id ? "Hide applications" : `Applications (${e._count.artistBookings})`}
                         </button>
@@ -1018,38 +911,7 @@ export default function EventManager() {
                               />
                             </label>
                           </div>
-                          <div className="grid md:grid-cols-4 gap-3">
-                            <label className="text-xs text-muted space-y-1">
-                              <span>Slots</span>
-                              <input
-                                type="number"
-                                min={1}
-                                max={12}
-                                className={`${field} w-full`}
-                                value={edit.slotCount}
-                                onChange={(ev) => setEdit({ ...edit, slotCount: +ev.target.value })}
-                              />
-                            </label>
-                            <label className="text-xs text-muted space-y-1">
-                              <span>Slot length, min</span>
-                              <input
-                                type="number"
-                                min={30}
-                                max={480}
-                                className={`${field} w-full`}
-                                value={edit.slotMinutes}
-                                onChange={(ev) => setEdit({ ...edit, slotMinutes: +ev.target.value })}
-                              />
-                            </label>
-                            <label className="text-xs text-muted space-y-1">
-                              <span>First set starts</span>
-                              <input
-                                type="time"
-                                className={`${field} w-full`}
-                                value={edit.slotStart}
-                                onChange={(ev) => setEdit({ ...edit, slotStart: ev.target.value })}
-                              />
-                            </label>
+                          <div className="grid md:grid-cols-2 gap-3">
                             <div className="text-xs text-muted space-y-1">
                               <span className="block">Door host</span>
                               <span className="flex items-center gap-2">
@@ -1087,8 +949,8 @@ export default function EventManager() {
                               CANCEL
                             </button>
                             <span className="text-muted">
-                              Moving the night to another venue sends it back for approval. Slot changes are refused
-                              once DJs have applied; ownership and the workspace stay fixed.
+                              Moving the night to another venue sends it back for approval. Set times are written
+                              when you confirm an artist; ownership and the workspace stay fixed.
                             </span>
                           </div>
                         </td>
@@ -1118,7 +980,7 @@ export default function EventManager() {
                               <div key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                                 <span className="font-bold">{a.artist.stageName}</span>
                                 <span className="text-muted">{a.artist.user.name ?? a.artist.user.email}</span>
-                                <span className="text-fg">{a.slot ?? "day / evening / late-night"}</span>
+                                <span className="text-fg">{a.slot ?? "set time TBA"}</span>
                                 <span className="text-fg">R{a.performanceFee.toLocaleString()}</span>
                                 <span className={APP_STATUS[a.status] ?? "text-muted"}>{a.status}</span>
                                 <span className="text-muted">
@@ -1127,13 +989,47 @@ export default function EventManager() {
                                 </span>
                                 {a.status === "pending" && (
                                   <span className="flex items-center gap-2">
+                                    {!a.slotId && !a.slot && (
+                                      <>
+                                        <input
+                                          type="time"
+                                          aria-label={`Set start for ${a.artist.stageName}`}
+                                          value={setTimes[a.id]?.start ?? ""}
+                                          onChange={(ev) =>
+                                            setSetTimes({
+                                              ...setTimes,
+                                              [a.id]: { start: ev.target.value, end: setTimes[a.id]?.end ?? "" },
+                                            })
+                                          }
+                                          className="bg-bg border border-line rounded-lg px-2 py-0.5 w-24"
+                                        />
+                                        <input
+                                          type="time"
+                                          aria-label={`Set end for ${a.artist.stageName}`}
+                                          value={setTimes[a.id]?.end ?? ""}
+                                          onChange={(ev) =>
+                                            setSetTimes({
+                                              ...setTimes,
+                                              [a.id]: { start: setTimes[a.id]?.start ?? "", end: ev.target.value },
+                                            })
+                                          }
+                                          className="bg-bg border border-line rounded-lg px-2 py-0.5 w-24"
+                                        />
+                                      </>
+                                    )}
                                     <button
                                       onClick={() => decideApplication(e.id, a.id, true)}
-                                      disabled={deciding === a.id || overBudget}
+                                      disabled={
+                                        deciding === a.id ||
+                                        overBudget ||
+                                        (!a.slotId && !a.slot && !(setTimes[a.id]?.start && setTimes[a.id]?.end))
+                                      }
                                       title={
                                         overBudget
                                           ? "This confirmation would put the night over its budget — raise it on Events first"
-                                          : undefined
+                                          : !a.slotId && !a.slot && !(setTimes[a.id]?.start && setTimes[a.id]?.end)
+                                            ? "Set the start and end time first"
+                                            : undefined
                                       }
                                       className="bg-neon text-bg font-black rounded-lg px-2 py-0.5 tracking-widest disabled:opacity-40"
                                     >
@@ -1159,110 +1055,6 @@ export default function EventManager() {
                               </div>
                             );
                           })}
-                        </td>
-                      </tr>
-                    )}
-                    {slots.eventId === e.id && (
-                      <tr className="border-t border-line bg-surface/60">
-                        <td colSpan={6} className="px-4 py-3 space-y-2">
-                          <div className="grid md:grid-cols-5 gap-2 items-end">
-                            <div className="text-xs text-muted space-y-1">
-                              <span>DJ fee / hour (R)</span>
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  aria-label="DJ fee per hour"
-                                  disabled={slots.djFeePerHour === 0}
-                                  className={`${field} w-full disabled:opacity-50`}
-                                  value={slots.djFeePerHour}
-                                  onChange={(ev) => setSlots({ ...slots, djFeePerHour: +ev.target.value })}
-                                />
-                                <label className="flex items-center gap-1 whitespace-nowrap text-[10px] uppercase tracking-widest text-muted">
-                                  <input
-                                    type="checkbox"
-                                    checked={slots.djFeePerHour === 0}
-                                    onChange={(ev) => setSlots({ ...slots, djFeePerHour: ev.target.checked ? 0 : 500 })}
-                                  />
-                                  Free
-                                </label>
-                              </div>
-                            </div>
-                            <label className="text-xs text-muted space-y-1">
-                              <span>Timeslots</span>
-                              <input type="number" min={1} max={12} className={`${field} w-full`} value={slots.slotCount} onChange={(ev) => setSlots({ ...slots, slotCount: +ev.target.value })} />
-                            </label>
-                            <label className="text-xs text-muted space-y-1">
-                              <span>Slot length (min)</span>
-                              <input type="number" min={30} max={480} step={15} className={`${field} w-full`} value={slots.slotMinutes} onChange={(ev) => setSlots({ ...slots, slotMinutes: +ev.target.value })} />
-                            </label>
-                            <label className="text-xs text-muted space-y-1">
-                              <span>First slot starts</span>
-                              <input type="time" className={`${field} w-full`} value={slots.slotStart} onChange={(ev) => setSlots({ ...slots, slotStart: ev.target.value })} />
-                            </label>
-                            <label className="text-xs text-muted space-y-1">
-                              <span>Budget ceiling (R)</span>
-                              <input type="number" min={0} className={`${field} w-full`} value={slots.budget} onChange={(ev) => setSlots({ ...slots, budget: +ev.target.value })} />
-                            </label>
-                          </div>
-                          <p className="text-xs text-muted">
-                            {slots.slotCount} × {slots.slotMinutes} min from {slots.slotStart} ·{" "}
-                            {slots.djFeePerHour === 0 ? (
-                              <span className="text-neon">free gig — every slot pays R0 and DJs play unpaid</span>
-                            ) : (
-                              <>
-                                <span className="text-fg">R{editFee.toLocaleString()} per slot</span> · R{editTotal.toLocaleString()} total
-                                {slots.budget > 0 && editTotal > slots.budget && (
-                                  <span className="text-warn"> — plan over budget · you can only confirm DJs up to R{slots.budget.toLocaleString()}</span>
-                                )}
-                              </>
-                            )}
-                          </p>
-                          <div className="space-y-1">
-                            <p className="text-[10px] uppercase tracking-widest text-muted">Slot fees — a headline set can pay differently</p>
-                            {e.slots.map((s) => {
-                              const draft = slotDrafts[s.id] ?? s.fee;
-                              return (
-                                <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
-                                  <span className="text-muted w-40">
-                                    {s.label}
-                                    {s.role && (
-                                      <span
-                                        className="block text-[10px] text-muted"
-                                        title={s.genres ?? undefined}
-                                      >
-                                        {s.role}
-                                        {s.bpmRange ? ` · ${s.bpmRange}` : ""}
-                                      </span>
-                                    )}
-                                  </span>
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    aria-label={`Fee for ${s.label}`}
-                                    className={`${field} w-24`}
-                                    value={draft}
-                                    onChange={(ev) => setSlotDrafts({ ...slotDrafts, [s.id]: +ev.target.value })}
-                                  />
-                                  <span className="text-muted">R{s.fee.toLocaleString()} now</span>
-                                  {s.confirmed ? (
-                                    <span className="text-muted">confirmed — fee locked</span>
-                                  ) : (
-                                    <button onClick={() => saveSlotFee(s.id, s.fee)} className="text-neon underline">SET FEE</button>
-                                  )}
-                                </div>
-                              );
-                            })}
-                            {!e.slots.length && <p className="text-muted text-xs">No slots yet — save a plan above.</p>}
-                          </div>
-                          <div className="flex items-center gap-3 text-xs">
-                            <button onClick={saveSlots} className="bg-neon text-bg font-black rounded-lg px-3 py-1 tracking-widest">SAVE PLAN</button>
-                            <button onClick={() => setSlots(EMPTY_SLOTS)} className="text-muted hover:text-neon">CANCEL</button>
-                            <span className="text-muted">
-                              Re-planning replaces all slots and is refused once DJs have applied — the budget
-                              alone can still be changed then.
-                            </span>
-                          </div>
                         </td>
                       </tr>
                     )}

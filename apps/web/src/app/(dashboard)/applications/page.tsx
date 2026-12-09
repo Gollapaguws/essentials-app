@@ -76,26 +76,32 @@ export default function Applications() {
   // Reassignment choices and the booking currently being moved.
   const [moveChoices, setMoveChoices] = useState<Record<string, string>>({});
   const [moving, setMoving] = useState<string | null>(null);
+  // The set's time, written by the promoter when confirming an artist.
+  const [setTimes, setSetTimes] = useState<Record<string, { start: string; end: string }>>({});
   const [adminCancelling, setAdminCancelling] = useState<string | null>(null);
 
-  const decide = async (id: string, confirm: boolean) => {
+  const decide = async (a: Application, confirm: boolean) => {
     setError(null);
     try {
+      const time = setTimes[a.id];
       const decided = await api.post<{ status: string; declineReason?: string | null }>(
-        `/artists/applications/${id}/decide`,
+        `/artists/applications/${a.id}/decide`,
         {
           confirm,
-          reason: reasons[id]?.trim() || undefined,
-          // Confirming allocates the chosen slot in the same action.
-          slotId: confirm ? moveChoices[id] || undefined : undefined,
+          reason: reasons[a.id]?.trim() || undefined,
+          // Confirming writes the set time, or chooses an existing legacy slot.
+          slotId: confirm ? moveChoices[a.id] || undefined : undefined,
+          startTime: confirm && !moveChoices[a.id] ? time?.start || undefined : undefined,
+          endTime: confirm && !moveChoices[a.id] ? time?.end || undefined : undefined,
         },
       );
       // Keep the row on screen with its new status while the list reloads.
-      setApps((prev) => (prev ?? []).map((a) => (a.id === id
-        ? { ...a, status: decided.status, declineReason: decided.declineReason ?? a.declineReason }
-        : a)));
-      setReasons((prev) => ({ ...prev, [id]: "" }));
-      setMoveChoices((prev) => ({ ...prev, [id]: "" }));
+      setApps((prev) => (prev ?? []).map((row) => (row.id === a.id
+        ? { ...row, status: decided.status, declineReason: decided.declineReason ?? row.declineReason }
+        : row)));
+      setReasons((prev) => ({ ...prev, [a.id]: "" }));
+      setMoveChoices((prev) => ({ ...prev, [a.id]: "" }));
+      setSetTimes((prev) => ({ ...prev, [a.id]: { start: "", end: "" } }));
       appsSource.reload();
     } catch (err) { setError(errorMessage(err)); }
   };
@@ -189,7 +195,7 @@ export default function Applications() {
       <PageHeader
         eyebrow="Night ops / Booking desk"
         title="DJ APPLICATIONS"
-        description="Review the queue, allocate a time slot to each artist you confirm, and protect the budget."
+        description="Review the queue, write the set time as you confirm each artist, and protect the budget."
         actions={
           <>
             <Badge tone="warning">{pending} pending</Badge>
@@ -312,12 +318,46 @@ export default function Applications() {
                 <div className="flex max-w-full flex-wrap items-start justify-end gap-2">
                   {a.status === "pending" && (
                     <>
+                      {!a.slotId && !a.slot && !moveChoices[a.id] && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="time"
+                            aria-label={`Set start for ${a.artist.stageName}`}
+                            value={setTimes[a.id]?.start ?? ""}
+                            onChange={(e) =>
+                              setSetTimes({
+                                ...setTimes,
+                                [a.id]: { start: e.target.value, end: setTimes[a.id]?.end ?? "" },
+                              })
+                            }
+                            className="console-input w-24 py-1.5 text-xs"
+                          />
+                          <input
+                            type="time"
+                            aria-label={`Set end for ${a.artist.stageName}`}
+                            value={setTimes[a.id]?.end ?? ""}
+                            onChange={(e) =>
+                              setSetTimes({
+                                ...setTimes,
+                                [a.id]: { start: setTimes[a.id]?.start ?? "", end: e.target.value },
+                              })
+                            }
+                            className="console-input w-24 py-1.5 text-xs"
+                          />
+                        </div>
+                      )}
                       <button
-                        onClick={() => decide(a.id, true)}
-                        disabled={overBudget || (!a.slotId && !a.slot && !moveChoices[a.id])}
+                        onClick={() => decide(a, true)}
+                        disabled={
+                          overBudget ||
+                          (!a.slotId &&
+                            !a.slot &&
+                            !moveChoices[a.id] &&
+                            !(setTimes[a.id]?.start && setTimes[a.id]?.end))
+                        }
                         title={
-                          !a.slotId && !a.slot && !moveChoices[a.id]
-                            ? "Choose a time slot to allocate first"
+                          !a.slotId && !a.slot && !moveChoices[a.id] && !(setTimes[a.id]?.start && setTimes[a.id]?.end)
+                            ? "Set the start and end time first"
                             : overBudget
                               ? "This confirmation would put the night over its budget"
                               : undefined
@@ -334,7 +374,7 @@ export default function Applications() {
                         aria-label="Reason for declining this DJ"
                         className="console-input w-36 text-xs"
                       />
-                      <button onClick={() => decide(a.id, false)} className="console-btn console-btn-danger">
+                      <button onClick={() => decide(a, false)} className="console-btn console-btn-danger">
                         DECLINE
                       </button>
                     </>

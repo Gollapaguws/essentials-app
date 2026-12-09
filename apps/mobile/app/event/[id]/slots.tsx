@@ -15,7 +15,6 @@ import {
   ApiError,
   type BudgetNight,
   type BudgetOverview,
-  type EventSlotRow,
   type ManagedEventRow,
 } from "@essentials/api-client";
 import { colors, type } from "../../../theme";
@@ -23,22 +22,15 @@ import { formatRand, formatRemaining, formatSlotFee } from "../../../lib/money";
 import { budgetState, slotFillLabel } from "../../../lib/budget";
 import {
   planFromEvent,
-  SLOT_COUNT_RANGE,
-  SLOT_MINUTES_RANGE,
-  slotFee,
   validatePlan,
-  validateSlotFee,
   type PlanErrors,
   type SlotPlanForm,
 } from "../../../lib/slotPlan";
 
-/** Text inputs stay strings until save; the plan is numbers. */
+/** Text inputs stay strings until save; the money is numbers. */
 interface FormText {
   djFeePerHour: string;
   budget: string;
-  slotCount: string;
-  slotMinutes: string;
-  slotStart: string;
 }
 
 /** The promoter's application queue for this night (web: the applications panel). */
@@ -53,20 +45,14 @@ interface ApplicationRow {
 const toText = (form: SlotPlanForm): FormText => ({
   djFeePerHour: String(form.djFeePerHour),
   budget: String(form.budget),
-  slotCount: String(form.slotCount),
-  slotMinutes: String(form.slotMinutes),
-  slotStart: form.slotStart,
 });
 
 const toPlan = (text: FormText): SlotPlanForm => ({
   djFeePerHour: Number(text.djFeePerHour),
   budget: Number(text.budget),
-  slotCount: Number(text.slotCount),
-  slotMinutes: Number(text.slotMinutes),
-  slotStart: text.slotStart.trim(),
 });
 
-/** Promoter-only slot plan editor (web: Events → Slots & budget). */
+/** Promoter-only money screen (web: Events → Edit). Times are set at confirmation. */
 export default function SlotsAndBudget() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [role, setRole] = useState<string | null>(null);
@@ -80,14 +66,10 @@ export default function SlotsAndBudget() {
   const [errors, setErrors] = useState<PlanErrors>({});
   // A refusal from the API, shown verbatim: the API decides, this screen reports.
   const [refusal, setRefusal] = useState<string | null>(null);
-  // Loaded only when a refusal needs explaining: whose application is holding the plan.
+  // Loaded only when a refusal needs explaining: whose application is holding the budget.
   const [applications, setApplications] = useState<ApplicationRow[] | null>(null);
   const [loadingApplications, setLoadingApplications] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  const [feeDraft, setFeeDraft] = useState("");
-  const [feeError, setFeeError] = useState<string | null>(null);
-  const [savingFee, setSavingFee] = useState(false);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -99,7 +81,7 @@ export default function SlotsAndBudget() {
         return;
       }
 
-      // The plan lives on the manage row; GET /events/:id has no slots and
+      // The money lives on the manage row; GET /events/:id has no slots and
       // strips the budget from anyone who does not manage the night.
       const rows = await api.get<ManagedEventRow[]>("/events/manage/list?limit=200");
       const row = rows.find((r) => r.id === id);
@@ -112,12 +94,12 @@ export default function SlotsAndBudget() {
       setForm((current) => current ?? toText(planFromEvent(row)));
 
       // Committed/remaining come from the budgets endpoint: manage/list sums
-      // slot fees, budgets sums actual booking fees, and they can differ.
+      // allocated slot fees, budgets sums actual booking fees.
       try {
         const overview = await api.get<BudgetOverview>("/events/budgets");
         setBudget(overview.nights.find((n) => n.id === id) ?? null);
       } catch {
-        // A door-only account can read the list but not the budgets; the plan is still editable.
+        // A door-only account can read the list but not the budgets; the fee is still editable.
         setBudget(null);
       }
     } catch (err) {
@@ -149,15 +131,9 @@ export default function SlotsAndBudget() {
 
     setSaving(true);
     try {
-      await api.patch(`/events/${id}/slots`, {
-        djFeePerHour: plan.djFeePerHour,
-        budget: plan.budget,
-        slotCount: plan.slotCount,
-        slotMinutes: plan.slotMinutes,
-        slotStart: plan.slotStart,
-      });
+      // Times are not planned here: the promoter writes them when confirming a DJ.
+      await api.patch(`/events/${id}`, { djFeePerHour: plan.djFeePerHour, budget: plan.budget });
       setSaved("Saved.");
-      // Re-read instead of trusting local state: the server rebuilds the slots.
       const rows = await api.get<ManagedEventRow[]>("/events/manage/list?limit=200");
       const row = rows.find((r) => r.id === id);
       if (row) {
@@ -171,8 +147,8 @@ export default function SlotsAndBudget() {
         setBudget(null);
       }
     } catch (err) {
-      // Frozen plan, budget below what is committed, or a role the API refuses:
-      // show the API's sentence and keep the promoter's edits on screen.
+      // Budget below what is committed, or a role the API refuses: show the
+      // API's sentence and keep the promoter's edits on screen.
       setRefusal(err instanceof ApiError || err instanceof Error ? err.message : "Save failed.");
     } finally {
       setSaving(false);
@@ -190,32 +166,6 @@ export default function SlotsAndBudget() {
     }
   };
 
-  const saveFee = async (slot: EventSlotRow) => {
-    setRefusal(null);
-    setSaved(null);
-    const fee = Number(feeDraft);
-    const feeProblem = validateSlotFee(fee);
-    if (feeProblem) {
-      setFeeError(feeProblem);
-      return;
-    }
-    setFeeError(null);
-    setSavingFee(true);
-    try {
-      await api.patch(`/events/${id}/slots/${slot.id}/fee`, { fee });
-      setSaved(`Fee updated for ${slot.label}.`);
-      setSelectedSlot(null);
-      setFeeDraft("");
-      const rows = await api.get<ManagedEventRow[]>("/events/manage/list?limit=200");
-      const row = rows.find((r) => r.id === id);
-      if (row) setEvent(row);
-    } catch (err) {
-      setRefusal(err instanceof Error ? err.message : "Could not set that fee.");
-    } finally {
-      setSavingFee(false);
-    }
-  };
-
   if (loading) {
     return (
       <View style={s.center}>
@@ -230,7 +180,7 @@ export default function SlotsAndBudget() {
       <View style={s.center}>
         <Text style={{ color: colors.text, fontWeight: "800" }}>Promoters only</Text>
         <Text style={[s.meta, { textAlign: "center", marginTop: 6 }]}>
-          A venue manager can read the night and its budget, but slots are re-planned by the promoter.
+          A venue manager can read the night and its budget, but the fee is set by the promoter.
         </Text>
       </View>
     );
@@ -248,11 +198,8 @@ export default function SlotsAndBudget() {
   }
 
   const plan = toPlan(form);
-  const perSlot = slotFee(plan.djFeePerHour, plan.slotMinutes);
-  const djTotal = perSlot * plan.slotCount;
   const state = budget ? budgetState(budget) : null;
   const freeNight = plan.djFeePerHour === 0;
-  const overCeiling = plan.budget > 0 && djTotal > plan.budget;
 
   return (
     <ScrollView
@@ -335,7 +282,7 @@ export default function SlotsAndBudget() {
       </View>
 
       <View style={s.card}>
-        <Text style={s.cardTitle}>SLOTS</Text>
+        <Text style={s.cardTitle}>DJ FEE</Text>
         <View style={s.spread}>
           <View style={{ flex: 1 }}>
             <Field
@@ -356,43 +303,14 @@ export default function SlotsAndBudget() {
             <Text style={[s.freeText, freeNight && { color: colors.bg }]}>FREE</Text>
           </Pressable>
         </View>
-        <View style={s.pair}>
-          <View style={{ flex: 1 }}>
-            <Field
-              label={`TIMESLOTS (${SLOT_COUNT_RANGE.min}–${SLOT_COUNT_RANGE.max})`}
-              value={form.slotCount}
-              onChange={(v) => setForm({ ...form, slotCount: v })}
-              keyboardType="number-pad"
-              error={errors.slotCount}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Field
-              label={`SLOT LENGTH (MIN, ${SLOT_MINUTES_RANGE.min}–${SLOT_MINUTES_RANGE.max})`}
-              value={form.slotMinutes}
-              onChange={(v) => setForm({ ...form, slotMinutes: v })}
-              keyboardType="number-pad"
-              error={errors.slotMinutes}
-            />
-          </View>
-        </View>
-        <Field
-          label="FIRST SLOT STARTS (HH:MM)"
-          value={form.slotStart}
-          onChange={(v) => setForm({ ...form, slotStart: v })}
-          keyboardType="numbers-and-punctuation"
-          error={errors.slotStart}
-        />
         <Text style={s.meta}>
           {freeNight
-            ? "Free gig — every slot pays R0 and DJs play unpaid."
-            : `${formatRand(perSlot)} per slot · ${formatRand(djTotal)} for all ${plan.slotCount} DJs`}
+            ? "Free gig — every set pays R0 and DJs play unpaid."
+            : `${formatRand(plan.djFeePerHour)} per hour · a confirmed set is priced on its length`}
         </Text>
-        {overCeiling && (
-          <Text style={[s.meta, { color: colors.danger }]}>
-            Plan over budget — you can only confirm DJs up to {formatRand(plan.budget)}.
-          </Text>
-        )}
+        <Text style={s.hint}>
+          Set times are written when you confirm an artist on the applications page.
+        </Text>
 
         <Pressable
           accessibilityRole="button"
@@ -400,65 +318,39 @@ export default function SlotsAndBudget() {
           disabled={saving}
           style={[s.save, saving && { opacity: 0.6 }]}
         >
-          <Text style={s.saveText}>{saving ? "SAVING…" : "SAVE PLAN & BUDGET"}</Text>
+          <Text style={s.saveText}>{saving ? "SAVING…" : "SAVE FEE & BUDGET"}</Text>
         </Pressable>
-        <Text style={s.hint}>
-          Re-planning replaces all slots and is refused once DJs have applied — the budget alone can still
-          be changed then.
-        </Text>
       </View>
 
       <View style={s.card}>
-        <Text style={s.cardTitle}>PLANNED SLOTS</Text>
+        <Text style={s.cardTitle}>ALLOCATED SETS</Text>
         {event.slots.length ? (
           event.slots.map((slot) => (
             <View key={slot.id} style={s.block}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: selectedSlot === slot.id }}
-                onPress={() => {
-                  setSelectedSlot(selectedSlot === slot.id ? null : slot.id);
-                  setFeeDraft(String(slot.fee));
-                  setFeeError(null);
-                }}
-                style={s.slotRow}
-              >
+              <View style={s.slotRow}>
                 <View style={{ flexShrink: 1 }}>
                   <Text style={s.slotLabel}>{slot.label}</Text>
                   <Text style={s.meta}>
-                    {slot.role ?? "slot"}
+                    {slot.role ?? "set"}
                     {slot.bpmRange ? ` · ${slot.bpmRange} BPM` : ""}
                     {slot.confirmed ? " · filled" : ""}
                   </Text>
                 </View>
                 <Text style={s.slotFee}>{formatSlotFee(slot.fee)}</Text>
-              </Pressable>
-              {slot.confirmed ? (
-                <Text style={s.meta}>Confirmed — fee locked.</Text>
-              ) : selectedSlot === slot.id ? (
-                <View style={s.feeEditor}>
-                  <Field
-                    label="THIS SLOT'S FEE (R)"
-                    value={feeDraft}
-                    onChange={setFeeDraft}
-                    keyboardType="number-pad"
-                    error={feeError ?? undefined}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={savingFee}
-                    onPress={() => saveFee(slot)}
-                    style={[s.save, savingFee && { opacity: 0.6 }]}
-                  >
-                    <Text style={s.saveText}>{savingFee ? "SAVING…" : "SET FEE"}</Text>
-                  </Pressable>
-                  <Text style={s.hint}>One slot — the headline set — can pay differently from the rest.</Text>
-                </View>
-              ) : null}
+              </View>
+              {slot.confirmed ? <Text style={s.meta}>Confirmed — fee locked.</Text> : null}
             </View>
           ))
         ) : (
-          <Text style={s.meta}>No slots yet — save a plan above.</Text>
+          <Text style={s.meta}>
+            No times yet — {event.slotCount ?? 10} slots are open, each one filled when you confirm
+            an artist.
+          </Text>
+        )}
+        {!!event.slots.length && (
+          <Text style={s.meta}>
+            {event.slots.length} of {event.slotCount ?? 10} slots have a set time.
+          </Text>
         )}
       </View>
     </ScrollView>
@@ -518,7 +410,6 @@ const s = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.bg,
   },
-  pair: { flexDirection: "row", gap: 10 },
   freeToggle: {
     minHeight: 44,
     minWidth: 64,
@@ -557,7 +448,6 @@ const s = StyleSheet.create({
   slotRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10, minHeight: 44 },
   slotLabel: { color: colors.text, fontWeight: "700" },
   slotFee: { color: colors.neon, fontWeight: "800" },
-  feeEditor: { gap: 8, backgroundColor: colors.bg, borderRadius: 10, padding: 10 },
   retry: { borderWidth: 1, borderColor: colors.neon, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10 },
   retryText: { color: colors.neon, fontWeight: "800" },
 });

@@ -90,8 +90,8 @@ describe("DjBookingService.applications", () => {
     expect(row.event.extendableSlots).toEqual([
       { id: "open", label: "21:00–22:00", startsAt: new Date("2099-01-01T21:00:00.000Z"), fee: 750 },
     ]);
-    // Coverage for the promoter: four slots planned, two future slots still free
-    // (a pending applicant does not allocate one, a past slot cannot be filled).
-    expect(row.event).toMatchObject({ slotsTotal: 4, slotsUnallocated: 2 });
+    // Coverage for the promoter: four slots planned, one held by a confirmed DJ,
+    // so three are still free to allocate (a pending applicant holds nothing).
+    expect(row.event).toMatchObject({ slotsTotal: 4, slotsUnallocated: 3 });
   });
 });

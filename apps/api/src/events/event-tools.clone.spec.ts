@@ -51,16 +51,20 @@ beforeEach(() => {
 });
 
 describe("EventToolsService.clone", () => {
-  it("carries the slot plan, the hourly fee and the budget to the copy", async () => {
+  it("carries the hourly fee and budget, and starts with empty slots", async () => {
     await new EventToolsService().clone(promoter, "event-1");
 
     const data = db.event.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ djFeePerHour: 495, budget: 1200, slotCount: 3, slotMinutes: 60 });
-    expect(data.slots.create).toHaveLength(3);
-    expect(data.slots.create[0].fee).toBe(495);
-    // The copy lands a week later, and the slots move with it.
+    expect(data).toMatchObject({
+      djFeePerHour: 495,
+      budget: 1200,
+      slotCount: 10,
+      slotMinutes: null,
+      slotStartMinute: null,
+    });
+    // No timed plan travels with the copy; times are set at confirmation.
+    expect(data.slots).toBeUndefined();
     expect(data.date.toISOString()).toBe("2027-03-20T00:00:00.000Z");
-    expect(data.slots.create[0].startsAt.toISOString()).toBe("2027-03-20T20:00:00.000Z");
   });
 
   it("turns one night into a weekly run", async () => {
@@ -74,7 +78,8 @@ describe("EventToolsService.clone", () => {
       "2027-03-27T00:00:00.000Z",
       "2027-04-03T00:00:00.000Z",
     ]);
-    expect(db.event.create.mock.calls[0][0].data.slots.create).toHaveLength(3);
+    expect(db.event.create.mock.calls[0][0].data.slotCount).toBe(10);
+    expect(db.event.create.mock.calls[0][0].data.slots).toBeUndefined();
   });
 
   it("refuses a repeat outside 1–12 weeks", async () => {
@@ -83,13 +88,15 @@ describe("EventToolsService.clone", () => {
     expect(db.event.create).not.toHaveBeenCalled();
   });
 
-  it("leaves legacy events, which never had slots, alone", async () => {
+  it("does not copy a legacy timed plan either", async () => {
     db.event.findUnique.mockResolvedValue(
       event({ slotCount: null, slotMinutes: null, slotStartMinute: null }),
     );
 
     await new EventToolsService().clone(promoter, "event-1");
 
-    expect(db.event.create.mock.calls[0][0].data.slots).toBeUndefined();
+    const data = db.event.create.mock.calls[0][0].data;
+    expect(data.slotCount).toBe(10);
+    expect(data.slots).toBeUndefined();
   });
 });

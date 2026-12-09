@@ -92,14 +92,15 @@ describe("EventsService.create approval", () => {
     expect(announceApproval).not.toHaveBeenCalled();
   });
 
-  it("creates ten allocatable slots when no slot plan is sent", async () => {
+  it("opens the night with ten empty slots and no times", async () => {
     db.venue.findUnique.mockResolvedValue({ id: "venue-1", capacity: 200, managerId: promoter.sub });
 
     await build().service.create(promoter, input);
 
     const data = db.event.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ slotCount: 10, slotMinutes: 60, slotStartMinute: 20 * 60 });
-    expect(data.slots.create).toHaveLength(10);
+    expect(data).toMatchObject({ slotCount: 10, slotMinutes: null, slotStartMinute: null });
+    // Times are written when an artist is confirmed, not planned up front.
+    expect(data.slots).toBeUndefined();
   });
 
   it("stamps the active workspace on the event", async () => {

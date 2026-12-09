@@ -4,6 +4,10 @@ import { prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import { canManageEvent, eventScope } from "../common/org-scope";
 import { NotificationsService } from "../notifications/notifications.service";
+import { parseSlotStart, slotFee, SLOT_MINUTES_RANGE } from "../events/slots";
+
+const utcHhmm = (date: Date) =>
+  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
 
 /**
  * DJ booking flow:
@@ -259,12 +263,17 @@ export class DjBookingService {
   /**
    * Step 4 — promoter confirms (or declines) an application.
    *
-   * Confirming may allocate the slot in the same action: `slotId` carries the
-   * set time and fee, so the promoter does not have to move the application
-   * first. Without it the booking must already hold a slot (or a legacy
-   * day / evening / late-night label).
+   * Confirming writes the set's time: `startTime` / `endTime` ("HH:MM" on the
+   * event date) create the night's slot and price it. `slotId` remains for
+   * events planned before times moved to confirmation, which already have timed
+   * slots to choose from.
    */
-  async decide(user: JwtUser, bookingId: string, confirm: boolean, reason?: string, slotId?: string) {
+  async decide(
+    user: JwtUser,
+    bookingId: string,
+    input: { confirm: boolean; reason?: string; slotId?: string; startTime?: string; endTime?: string },
+  ) {
+    const { confirm, slotId } = input;
     const booking = await prisma.artistBooking.findUnique({
       where: { id: bookingId },
       include: { event: true, artist: { include: { user: { select: { id: true, email: true } } } } },
@@ -312,16 +321,90 @@ export class DjBookingService {
         endAt: slot.endsAt,
         performanceFee: slot.fee,
       };
+    } else if (confirm && !booking.slotId && !booking.slot && input.startTime && input.endTime) {
+      // The new flow: no planned slots, so confirming creates the set's slot.
+      const capacity = booking.event.slotCount;
+      if (capacity != null) {
+        const held = await prisma.artistBooking.count({
+          where: {
+            eventId: booking.eventId,
+            id: { not: booking.id },
+            status: { in: ["confirmed", "completed"] },
+          },
+        });
+        if (held >= capacity) {
+          throw new ConflictException(
+            `All ${capacity} slots on this night are taken. Decline someone before confirming another artist.`,
+          );
+        }
+      }
+
+      const startMinute = parseSlotStart(input.startTime);
+      const endMinute = parseSlotStart(input.endTime);
+      const minutes =
+        endMinute > startMinute ? endMinute - startMinute : endMinute + 24 * 60 - startMinute;
+      if (minutes < SLOT_MINUTES_RANGE.min || minutes > SLOT_MINUTES_RANGE.max) {
+        throw new BadRequestException(
+          `A set must be between ${SLOT_MINUTES_RANGE.min} and ${SLOT_MINUTES_RANGE.max} minutes`,
+        );
+      }
+
+      const dayStart = Date.UTC(
+        booking.event.date.getUTCFullYear(),
+        booking.event.date.getUTCMonth(),
+        booking.event.date.getUTCDate(),
+      );
+      const startsAt = new Date(dayStart + startMinute * 60_000);
+      const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+      const label = `${utcHhmm(startsAt)}–${utcHhmm(endsAt)}`;
+
+      // A time that already exists on the night reuses that slot; the same DJ
+      // cannot be on it twice, and nobody can replace its confirmed holder.
+      const existing = await prisma.eventSlot.findFirst({
+        where: { eventId: booking.eventId, startsAt },
+      });
+      if (existing) {
+        const holder = await prisma.artistBooking.findFirst({
+          where: {
+            slotId: existing.id,
+            id: { not: booking.id },
+            status: { in: ["confirmed", "completed"] },
+          },
+          select: { id: true },
+        });
+        if (holder) {
+          throw new ConflictException("Another DJ already holds that slot — pick another time.");
+        }
+        allocation = {
+          slot: existing.label,
+          slotId: existing.id,
+          startAt: existing.startsAt,
+          endAt: existing.endsAt,
+          performanceFee: existing.fee,
+        };
+      } else {
+        const fee = slotFee(booking.event.djFeePerHour, minutes);
+        const created = await prisma.eventSlot.create({
+          data: { eventId: booking.eventId, startsAt, endsAt, label, fee },
+        });
+        allocation = {
+          slot: label,
+          slotId: created.id,
+          startAt: startsAt,
+          endAt: endsAt,
+          performanceFee: fee,
+        };
+      }
     }
 
     const targetSlotId = allocation?.slotId ?? booking.slotId;
     const targetLabel = allocation?.slot ?? booking.slot;
     const fee = allocation?.performanceFee ?? booking.performanceFee;
 
-    // A confirmed gig needs a set time and a fee: allocate one, or use a legacy
-    // day / evening / late-night label the booking already carries.
+    // A confirmed gig needs a set time and a fee: write the time, choose an
+    // existing slot, or use a legacy day / evening / late-night label.
     if (confirm && !targetSlotId && !targetLabel) {
-      throw new BadRequestException("Choose a time slot to allocate before confirming this artist.");
+      throw new BadRequestException("Choose the set's start and end time before confirming this artist.");
     }
 
     // Only one DJ can hold a slot, even though many may apply for it.
@@ -344,7 +427,7 @@ export class DjBookingService {
     if (confirm) await this.assertBudgetRoom({ ...booking, performanceFee: fee });
 
     const status = confirm ? "confirmed" : "cancelled";
-    const note = reason?.trim().slice(0, 500) || null;
+    const note = input.reason?.trim().slice(0, 500) || null;
     await prisma.artistBooking.update({
       where: { id: bookingId },
       data: {
@@ -732,6 +815,7 @@ export class DjBookingService {
             title: true,
             date: true,
             budget: true,
+            slotCount: true,
             slots: {
               orderBy: { startsAt: "asc" },
               select: {
@@ -781,9 +865,12 @@ export class DjBookingService {
       // What the promoter may extend this DJ into: future, not already theirs,
       // and not held by someone else. Pending applicants do not block it.
       const future = (slots ?? []).filter((slot) => slot.startsAt.getTime() > now);
-      const unallocated = future.filter(
-        (slot) => !slot.bookings.some((row) => row.status === "confirmed" || row.status === "completed"),
-      );
+      // What the night still has to give: capacity less the sets already
+      // allocated to a confirmed DJ.
+      const held = (slots ?? []).filter((slot) =>
+        slot.bookings.some((row) => row.status === "confirmed" || row.status === "completed"),
+      ).length;
+      const capacity = b.event.slotCount ?? (slots ?? []).length;
       const extendableSlots = future
         .filter((slot) => !slot.bookings.some((row) => row.artistId === b.artistId))
         .filter((slot) => !slot.bookings.some((row) => row.status === "confirmed" || row.status === "completed"))
@@ -805,8 +892,8 @@ export class DjBookingService {
           extendableSlots,
           // How much of the night is still free to allocate, so the promoter can
           // see coverage next to the application they are deciding.
-          slotsTotal: (slots ?? []).length,
-          slotsUnallocated: unallocated.length,
+          slotsTotal: capacity,
+          slotsUnallocated: Math.max(0, capacity - held),
         },
         note: byArtist.get(b.artistId) ?? null,
       };

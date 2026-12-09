@@ -57,8 +57,11 @@ class DecideDto {
   @IsBoolean() confirm!: boolean;
   /** Optional on a decline: the DJ is told why. */
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
-  /** Confirming allocates this slot in the same action (time and fee). */
+  /** Confirming allocates this existing (legacy, timed) slot in one action. */
   @IsOptional() @IsString() slotId?: string;
+  /** Confirming writes the set's time: "HH:MM" on the event date. */
+  @IsOptional() @IsString() startTime?: string;
+  @IsOptional() @IsString() endTime?: string;
 }
 
 class ExtendSlotDto {
@@ -260,7 +263,7 @@ export class ArtistsController {
   @HttpCode(200)
   @Auth("promoter", "admin")
   decide(@CurrentUser() user: JwtUser, @Param("id") id: string, @Body() dto: DecideDto) {
-    return this.djBooking.decide(user, id, dto.confirm ?? false, dto.reason, dto.slotId);
+    return this.djBooking.decide(user, id, dto);
   }
 
   /** Artist: cancel a pending application and remove it from the promoter's queue. */
