@@ -11,6 +11,7 @@ jest.mock("@essentials/db", () => ({
   prisma: {
     invoice: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
     doorInvoice: { findMany: jest.fn() },
+    membership: { findMany: jest.fn() },
   },
   InvoiceStatus: {},
   PaymentStatus: {},
@@ -19,6 +20,7 @@ jest.mock("@essentials/db", () => ({
 const db = prisma as unknown as {
   invoice: { findMany: jest.Mock; findUnique: jest.Mock; update: jest.Mock };
   doorInvoice: { findMany: jest.Mock };
+  membership: { findMany: jest.Mock };
 };
 const sendMessage = jest.fn();
 const deliver = jest.fn();
@@ -55,6 +57,7 @@ function artistInvoice(over: Record<string, unknown> = {}) {
         title: "Deep End",
         date: new Date("2027-03-13T20:00:00.000Z"),
         promoterId: "promoter-1",
+        promoter: { email: "promoter@example.com", role: "promoter" },
       },
     },
     ...over,
@@ -76,6 +79,7 @@ function doorInvoice(over: Record<string, unknown> = {}) {
         title: "Late Shift",
         date: new Date("2027-04-01T20:00:00.000Z"),
         promoterId: "promoter-1",
+        promoter: { email: "promoter@example.com", role: "promoter" },
       },
     },
     ...over,
@@ -87,6 +91,7 @@ beforeEach(() => {
   db.invoice.findUnique.mockReset();
   db.invoice.update.mockReset().mockResolvedValue({});
   db.doorInvoice.findMany.mockReset().mockResolvedValue([]);
+  db.membership.findMany.mockReset().mockResolvedValue([]);
   sendMessage.mockReset().mockResolvedValue(true);
   deliver.mockReset().mockResolvedValue({ delivered: 0, channels: { inapp: 1, telegram: 0 } });
 });
@@ -204,19 +209,44 @@ describe("InvoicesService.markPaid", () => {
 });
 
 describe("InvoicesService.email", () => {
-  it("emails the invoice to the venue manager by default", async () => {
+  it("emails the invoice to the promoter by default", async () => {
     db.invoice.findUnique.mockResolvedValue(artistInvoice());
 
     const result = await service().email(promoter, "inv-1");
 
-    expect(result).toEqual({ sent: true, to: "venue@example.com" });
+    expect(result).toEqual({ sent: true, to: "promoter@example.com" });
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: "venue@example.com",
+        to: "promoter@example.com",
         subject: expect.stringContaining("ESS-2027-ABC123"),
         text: expect.stringContaining("Total: R750"),
       }),
     );
+  });
+
+  it("uses the workspace promoter when an admin created the night", async () => {
+    db.invoice.findUnique.mockResolvedValue(
+      artistInvoice({
+        orgId: "org-essentials",
+        booking: {
+          startAt: new Date("2027-03-13T20:00:00.000Z"),
+          event: {
+            id: "event-deep",
+            title: "Deep End",
+            date: new Date("2027-03-13T20:00:00.000Z"),
+            promoterId: "admin-1",
+            promoter: { email: "admin@example.com", role: "admin" },
+          },
+        },
+      }),
+    );
+    db.membership.findMany.mockResolvedValue([
+      { orgId: "org-essentials", user: { email: "curator@essentialsedm.com" } },
+    ]);
+
+    const result = await service().email({ ...promoter, orgId: "org-essentials" }, "inv-1");
+
+    expect(result).toEqual({ sent: true, to: "curator@essentialsedm.com" });
   });
 
   it("sends to an address the promoter types instead", async () => {
