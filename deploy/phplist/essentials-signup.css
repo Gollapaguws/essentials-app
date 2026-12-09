@@ -1,0 +1,318 @@
+/* ESSENTIALS brand layer for phpList's public pages.
+ *
+ * Loaded after admin/ui/phplist-ui-bootlist/css/style.css by signup-header.php,
+ * so it overrides bootlist rather than replacing it: layout, the form and the
+ * js hooks all still come from phpList. Values mirror the site's design tokens
+ * (src/index.css): dark navy-black background, warm cream text, gold accent,
+ * 2px radius, Montserrat for UI and Cinzel for the wordmark.
+ *
+ * Scoped to body.essentials so the admin UI is untouched.
+ */
+
+body.essentials {
+  --es-bg: #0b0b0d;
+  --es-card: #16161a;
+  --es-sunken: #0f0f12;
+  --es-line: #3d3529;
+  --es-cream: #f3e9d5;
+  --es-muted: #a89e8f;
+  --es-gold: #d4af35;
+  --es-gold-soft: #f3d68c;
+  --es-danger: #d43535;
+  --es-radius: 2px;
+
+  background-color: var(--es-bg);
+  background-image: radial-gradient(120% 80% at 50% -10%, var(--es-card) 0%, var(--es-bg) 60%);
+  background-attachment: fixed;
+  color: var(--es-cream);
+  font-family: 'Montserrat', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.essentials ::selection {
+  background: var(--es-gold);
+  color: var(--es-bg);
+}
+
+body.essentials :focus-visible {
+  outline: 2px solid var(--es-gold);
+  outline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- header -- */
+
+body.essentials #header.navbar {
+  background: transparent;
+  background-image: none;
+  border: 0;
+  border-bottom: 1px solid var(--es-line);
+  border-radius: 0;
+  box-shadow: none;
+  margin-bottom: 2.5rem;
+  padding: 1.35rem 0;
+}
+
+body.essentials #header #rack-functions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+body.essentials h1#logo {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+body.essentials h1#logo a {
+  color: var(--es-cream);
+  font-family: 'Cinzel', 'Times New Roman', serif;
+  letter-spacing: 0.34em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+body.essentials h1#logo a:hover,
+body.essentials h1#logo a:focus {
+  color: var(--es-gold);
+}
+
+/* ----------------------------------------------------------------- panel -- */
+
+body.essentials #mainContent > .panel {
+  background: var(--es-card);
+  border: 1px solid var(--es-line);
+  border-radius: var(--es-radius);
+  box-shadow: none;
+  padding: 0;
+}
+
+body.essentials #mainContent > .panel > .content.well,
+body.essentials .content.well {
+  background: transparent;
+  border: 0;
+  border-radius: var(--es-radius);
+  box-shadow: none;
+  margin: 0;
+  padding: 2rem 2rem 2.25rem;
+  min-height: 0;
+}
+
+body.essentials h3 {
+  color: var(--es-cream);
+  font-family: 'Montserrat', system-ui, sans-serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin: 0 0 1.25rem;
+}
+
+body.essentials p,
+body.essentials label,
+body.essentials td,
+body.essentials li {
+  color: var(--es-cream);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+body.essentials .muted,
+body.essentials .note {
+  color: var(--es-muted);
+}
+
+body.essentials a {
+  color: var(--es-gold);
+  text-decoration: none;
+}
+
+body.essentials a:hover,
+body.essentials a:focus {
+  color: var(--es-gold-soft);
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------------------------ form -- */
+
+body.essentials form table,
+body.essentials form tbody {
+  display: block;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+body.essentials form table tr {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+body.essentials form table td {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+body.essentials form table td:first-child {
+  margin-bottom: 0.4rem;
+}
+
+body.essentials .required,
+body.essentials .required label {
+  color: var(--es-cream);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+body.essentials .error {
+  background: transparent;
+  border: 0;
+  color: var(--es-muted);
+  font-size: 0.85rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+}
+
+body.essentials .error .required,
+body.essentials .error span.required {
+  color: var(--es-danger);
+}
+
+body.essentials input[type='text'],
+body.essentials input[type='email'],
+body.essentials input[type='password'],
+body.essentials textarea,
+body.essentials select {
+  background: var(--es-sunken);
+  border: 1px solid var(--es-line);
+  border-radius: var(--es-radius);
+  box-shadow: none;
+  color: var(--es-cream);
+  font-family: inherit;
+  font-size: 1rem;
+  height: auto;
+  max-width: 100%;
+  padding: 0.7rem 0.85rem;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+  width: 100%;
+}
+
+body.essentials input[type='text']:focus,
+body.essentials input[type='email']:focus,
+body.essentials input[type='password']:focus,
+body.essentials textarea:focus,
+body.essentials select:focus {
+  border-color: var(--es-gold);
+  box-shadow: 0 0 0 2px rgba(212, 175, 53, 0.22);
+  outline: none;
+}
+
+body.essentials input::placeholder,
+body.essentials textarea::placeholder {
+  color: var(--es-muted);
+  opacity: 1;
+}
+
+body.essentials input[type='submit'],
+body.essentials button[type='submit'],
+body.essentials .button,
+body.essentials input.button {
+  background: var(--es-gold);
+  background-image: none;
+  border: 0;
+  border-radius: var(--es-radius);
+  box-shadow: none;
+  color: var(--es-bg);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0.25rem 0 0;
+  padding: 0.85rem 1.6rem;
+  text-shadow: none;
+  text-transform: uppercase;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+body.essentials input[type='submit']:hover,
+body.essentials input[type='submit']:focus,
+body.essentials button[type='submit']:hover,
+body.essentials button[type='submit']:focus,
+body.essentials .button:hover {
+  background: var(--es-gold-soft);
+  color: var(--es-bg);
+}
+
+body.essentials input[type='submit']:disabled,
+body.essentials button[type='submit']:disabled {
+  background: var(--es-line);
+  color: var(--es-muted);
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------- notices -- */
+
+body.essentials .alert,
+body.essentials .message,
+body.essentials .panel-body > .alert {
+  background: var(--es-sunken);
+  border: 1px solid var(--es-line);
+  border-left: 3px solid var(--es-gold);
+  border-radius: var(--es-radius);
+  color: var(--es-cream);
+}
+
+body.essentials .alert-danger,
+body.essentials .error-box {
+  border-left-color: var(--es-danger);
+}
+
+/* ---------------------------------------------------------------- footer -- */
+
+body.essentials #footer {
+  background: transparent;
+  border-top: 1px solid var(--es-line);
+  color: var(--es-muted);
+  margin-top: 3rem;
+  padding: 1.5rem 0 2.5rem;
+}
+
+body.essentials #footer #footerframe {
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* phpList's hosted badge is a light-on-white PNG; mute it so it does not punch
+ * a white hole in the dark footer. */
+body.essentials p.poweredby {
+  margin-top: 1.5rem;
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+body.essentials p.poweredby:hover {
+  opacity: 0.7;
+}
+
+/* ------------------------------------------------------------ responsive -- */
+
+@media (max-width: 767px) {
+  body.essentials #mainContent > .panel > .content.well,
+  body.essentials .content.well {
+    padding: 1.5rem 1.15rem 1.75rem;
+  }
+
+  body.essentials h1#logo {
+    font-size: 0.95rem;
+  }
+
+  body.essentials input[type='submit'],
+  body.essentials button[type='submit'] {
+    width: 100%;
+  }
+}
