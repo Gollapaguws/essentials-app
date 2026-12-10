@@ -6,8 +6,11 @@ import { FilesService, MAX_FILE_BYTES } from "./files.service";
 
 /**
  * Admin file shelf: upload a file, get a link, list and delete what is there.
- * The download route is public because that link is the point, and it always
- * answers as an attachment so nothing uploaded here renders on this origin.
+ * Downloads need a signed-in staff session: the links get pasted around, and
+ * a file dropped here often holds a roster or a rider with artists' names and
+ * availability, which must not be readable by whoever ends up with the URL.
+ * Every download still answers as an attachment so nothing here renders on
+ * this origin.
  */
 @Controller("files")
 export class FilesController {
@@ -33,6 +36,7 @@ export class FilesController {
   }
 
   @Get(":name")
+  @Auth("promoter", "venue_manager", "admin")
   download(@Param("name") name: string, @Res() res: Response) {
     const { path, file } = this.files.resolve(name);
     res.setHeader("X-Content-Type-Options", "nosniff");

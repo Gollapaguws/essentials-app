@@ -106,8 +106,8 @@ export default function Files() {
         <div>
           <h1 className="text-2xl font-black tracking-wide">FILES</h1>
           <p className="text-muted text-sm mt-1">
-            Upload a file to the server and copy its link. Everything here downloads as an attachment,
-            up to 100 MB each.
+            Upload a file to the server and copy its link. Links open for signed-in staff only, and
+            everything here downloads as an attachment, up to 100 MB each.
           </p>
         </div>
 
