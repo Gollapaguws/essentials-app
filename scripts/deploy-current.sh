@@ -9,6 +9,11 @@
 set -eo pipefail
 cd "$(dirname "$0")/.."
 
+# One deploy at a time: the hook, a manual run and deploy-vps.sh all queue here,
+# so two builds never write the same dist or restart the API over each other.
+exec 9>.git/deploy.lock
+flock -w 3600 9 || { echo "Another deploy is still running; gave up waiting."; exit 1; }
+
 echo "Deploying $(git log --oneline -1)"
 
 # next build inlines NEXT_PUBLIC_* into the bundle and only reads .env files

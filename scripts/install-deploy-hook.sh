@@ -7,8 +7,10 @@ cd "$(dirname "$0")/.."
 hook=".git/hooks/post-commit"
 cat > "$hook" <<'HOOK'
 #!/usr/bin/env bash
-# Ship every commit. The deploy runs in the background so a commit never waits
-# on a build, and takes a lock so two commits in a row queue instead of racing.
+# Ship every commit. The deploy is fully detached (setsid + nohup) so a commit
+# never waits on a build and the deploy survives the terminal or agent session
+# that ran the commit. deploy-current.sh takes the lock, so commits in a row
+# queue instead of building over each other.
 [ "${SKIP_DEPLOY:-0}" = "1" ] && exit 0
 
 repo="$(git rev-parse --show-toplevel)"
@@ -16,12 +18,8 @@ log="${DEPLOY_LOG:-/var/log/essentials-deploy.log}"
 # A clone without /var/log write access keeps its log with the repo.
 [ -w "$(dirname "$log")" ] || log="$repo/.git/deploy.log"
 
-{
-  echo "=== $(date -Is) deploy for $(git -C "$repo" log --oneline -1)"
-  flock -w 3600 9
-  "$repo/scripts/deploy-current.sh"
-  echo "=== $(date -Is) deploy finished"
-} 9>"$repo/.git/deploy.lock" >>"$log" 2>&1 </dev/null &
+echo "=== $(date -Is) deploy queued for $(git -C "$repo" log --oneline -1)" >> "$log"
+setsid nohup "$repo/scripts/deploy-current.sh" >> "$log" 2>&1 < /dev/null &
 HOOK
 chmod +x "$hook"
 
