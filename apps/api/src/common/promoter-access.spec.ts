@@ -10,6 +10,13 @@ jest.mock("@essentials/db", () => ({
   prisma: {},
   ArtistBookingStatus: {},
   EventStatus: {},
+  // The controller validates a checklist phase against the schema's enum, which
+  // it reads at class-definition time — so the mock has to carry the values.
+  ChecklistPhase: {
+    venue_and_tech: "venue_and_tech",
+    lineup_and_ticketing: "lineup_and_ticketing",
+    night_of_execution: "night_of_execution",
+  },
 }));
 
 /** Roles attached to a handler by `@Auth(...)` (via `@Roles(...)`). */
@@ -29,6 +36,8 @@ describe("promoter access", () => {
     ["edit an event", EventsController, "update"],
     ["clone, cancel, reopen or delete an event", EventsController, "listForPromoter"],
     ["check a guest in at the door", EventsController, "checkIn"],
+    ["see every night's P&L", EventsController, "pnlOverview"],
+    ["edit a night's ticket bands, costs and checklist", EventsController, "pnlTerms"],
     ["create a venue", VenuesController, "create"],
     ["see the venues it manages", VenuesController, "mine"],
     ["see events awaiting the venue's approval", VenuesController, "pending"],

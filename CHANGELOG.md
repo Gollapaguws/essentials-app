@@ -6,6 +6,17 @@ Notable changes to ESSENTIALS. Dates are UTC.
 
 ### Dashboard
 
+- **A night has a P&L.** Night P&L (Night ops) shows, per night, gross ticket
+  sales, the venue's split of them, every cost and what is left. Ticket bands
+  (price, allocation, sold) are entered against the night and roll up into
+  revenue; the promoter share and the flat venue/sound fee are editable next to
+  them; other costs are itemised and ticked off as paid. The same screen carries
+  the night's set list, who holds each slot and what it pays, and a prep
+  checklist grouped by venue/tech, lineup/ticketing and night-of execution.
+  Break-even tickets use the blended ticket price and the promoter's share, so
+  the number answers "how many more do I need" rather than "what is my
+  turnover".
+
 - **Record a past gig.** DJ Applications gains an admin-only form for a DJ who
   played but was never booked: pick the ended night and slot, choose the DJ —
   or register them inline — and confirm the fee. It creates a completed booking,

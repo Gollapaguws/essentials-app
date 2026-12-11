@@ -70,6 +70,13 @@ enum PaymentStatus {
   failed
 }
 
+/// When a night's preparation task has to be done, in the order the night runs.
+enum ChecklistPhase {
+  venue_and_tech
+  lineup_and_ticketing
+  night_of_execution
+}
+
 model User {
   id                String    @id @default(cuid())
   email             String    @unique
@@ -164,6 +171,9 @@ model Event {
   djFeePerHour            Int             @default(0)
   /// Planning ceiling for the night's DJ and door spend; slots are priced off the rate.
   budget                  Int             @default(0)
+  /// Flat venue charge on top of the door split: sound, security, dry hire.
+  /// Counts against the night's costs in the promoter's P&L, not the DJ budget.
+  venueFixedFee           Int             @default(0)
   /// Whether the promoter needs a door host for this night.
   doorEnabled             Boolean         @default(false)
   /// What the promoter pays the door host. Counts against `budget` like a DJ fee.
@@ -182,6 +192,9 @@ model Event {
   slots                   EventSlot[]
   matches                 Match[]
   promotions              Promotion[]
+  ticketTiers             TicketTier[]
+  expenses                ExpenseItem[]
+  checklist               ChecklistItem[]
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
 
@@ -189,6 +202,51 @@ model Event {
   @@index([promoterId])
   @@index([orgId, date])
   @@index([date, status])
+}
+
+/// One price band for a night — early bird, general admission, door — with what
+/// it was allocated and what has actually sold. `price` is whole currency units,
+/// like every other money field on a night.
+model TicketTier {
+  id           String @id @default(cuid())
+  eventId      String
+  name         String
+  price        Int    @default(0)
+  allocatedQty Int    @default(0)
+  soldQty      Int    @default(0)
+  sortOrder    Int    @default(0)
+  event        Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, sortOrder])
+}
+
+/// One promoter cost that is not a DJ or door fee: ads, photography, hospitality.
+model ExpenseItem {
+  id        String   @id @default(cuid())
+  eventId   String
+  /// The grouping shown in the P&L, e.g. "Marketing & Ads", "Photo/Video".
+  category  String
+  label     String
+  amount    Int      @default(0)
+  paid      Boolean  @default(false)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([eventId])
+}
+
+/// A preparation task for one night, grouped by the phase it belongs to.
+model ChecklistItem {
+  id        String         @id @default(cuid())
+  eventId   String
+  phase     ChecklistPhase
+  task      String
+  completed Boolean        @default(false)
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  event     Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, phase, sortOrder])
 }
 
 model GuestList {

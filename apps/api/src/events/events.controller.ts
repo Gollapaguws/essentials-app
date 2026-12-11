@@ -9,7 +9,8 @@ import { Auth, CurrentUser } from "../common/auth.decorator";
 import { parsePaging } from "../common/paging";
 import type { JwtUser } from "../common/roles.guard";
 import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from "class-validator";
-import { EventStatus } from "@essentials/db";
+import { ChecklistPhase, EventStatus } from "@essentials/db";
+import { PnlService } from "./pnl.service";
 
 class RsvpDto {
   @IsOptional() @IsInt() @Min(1) headcount?: number;
@@ -76,6 +77,51 @@ class RepeatDto {
   @IsInt() @Min(1) weeks!: number;
 }
 
+class PnlTermsDto {
+  /** The promoter's share of gross ticket sales; the venue takes the rest. */
+  @IsOptional() @IsInt() @Min(0) @Max(100) promoterSplitPct?: number;
+  @IsOptional() @IsInt() @Min(0) venueFixedFee?: number;
+  @IsOptional() @IsInt() @Min(1) capacity?: number;
+}
+
+class CreateTierDto {
+  @IsString() @MinLength(1) @MaxLength(40) name!: string;
+  @IsInt() @Min(0) price!: number;
+  @IsInt() @Min(0) allocatedQty!: number;
+  @IsOptional() @IsInt() @Min(0) soldQty?: number;
+}
+
+class UpdateTierDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(40) name?: string;
+  @IsOptional() @IsInt() @Min(0) price?: number;
+  @IsOptional() @IsInt() @Min(0) allocatedQty?: number;
+  @IsOptional() @IsInt() @Min(0) soldQty?: number;
+}
+
+class CreateExpenseDto {
+  @IsString() @MinLength(1) @MaxLength(40) category!: string;
+  @IsString() @MinLength(1) @MaxLength(120) label!: string;
+  @IsInt() @Min(0) amount!: number;
+  @IsOptional() @IsBoolean() paid?: boolean;
+}
+
+class UpdateExpenseDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(40) category?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(120) label?: string;
+  @IsOptional() @IsInt() @Min(0) amount?: number;
+  @IsOptional() @IsBoolean() paid?: boolean;
+}
+
+class CreateChecklistItemDto {
+  @IsEnum(ChecklistPhase) phase!: ChecklistPhase;
+  @IsString() @MinLength(1) @MaxLength(200) task!: string;
+}
+
+class UpdateChecklistItemDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(200) task?: string;
+  @IsOptional() @IsBoolean() completed?: boolean;
+}
+
 class SlotPlanDto {
   /** 0 is a free (unpaid) night. */
   @IsInt() @Min(0) djFeePerHour!: number;
@@ -92,6 +138,7 @@ export class EventsController {
     private events: EventsService,
     private tools: EventToolsService,
     private chat: GroupChatService,
+    private pnl: PnlService,
   ) {}
 
   @Get()
@@ -124,6 +171,112 @@ export class EventsController {
   @Auth("promoter", "admin")
   saveNightArc(@CurrentUser() user: JwtUser, @Body("phases") phases: unknown) {
     return this.events.saveNightArc(user, phases);
+  }
+
+  /** Promoter: every night's ticket revenue, costs and net profit at a glance. */
+  @Get("pnl/overview")
+  @Auth("promoter", "admin")
+  pnlOverview(@CurrentUser() user: JwtUser) {
+    return this.pnl.overview(user);
+  }
+
+  /** Promoter: one night's P&L, its tiers, expenses, checklist and set list. */
+  @Get(":id/pnl")
+  @Auth("promoter", "admin")
+  pnlDetail(@Param("id") id: string, @CurrentUser() user: JwtUser) {
+    return this.pnl.detail(user, id);
+  }
+
+  /** Promoter: the door split, the flat venue charge and the room's capacity. */
+  @Patch(":id/pnl/terms")
+  @Auth("promoter", "admin")
+  pnlTerms(@Param("id") id: string, @CurrentUser() user: JwtUser, @Body() dto: PnlTermsDto) {
+    return this.pnl.updateTerms(user, id, dto);
+  }
+
+  @Post(":id/pnl/tickets")
+  @Auth("promoter", "admin")
+  addTier(@Param("id") id: string, @CurrentUser() user: JwtUser, @Body() dto: CreateTierDto) {
+    return this.pnl.addTier(user, id, dto);
+  }
+
+  @Patch(":id/pnl/tickets/:tierId")
+  @Auth("promoter", "admin")
+  updateTier(
+    @Param("id") id: string,
+    @Param("tierId") tierId: string,
+    @CurrentUser() user: JwtUser,
+    @Body() dto: UpdateTierDto,
+  ) {
+    return this.pnl.updateTier(user, id, tierId, dto);
+  }
+
+  @Delete(":id/pnl/tickets/:tierId")
+  @Auth("promoter", "admin")
+  removeTier(
+    @Param("id") id: string,
+    @Param("tierId") tierId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.pnl.removeTier(user, id, tierId);
+  }
+
+  @Post(":id/pnl/expenses")
+  @Auth("promoter", "admin")
+  addExpense(@Param("id") id: string, @CurrentUser() user: JwtUser, @Body() dto: CreateExpenseDto) {
+    return this.pnl.addExpense(user, id, dto);
+  }
+
+  @Patch(":id/pnl/expenses/:expenseId")
+  @Auth("promoter", "admin")
+  updateExpense(
+    @Param("id") id: string,
+    @Param("expenseId") expenseId: string,
+    @CurrentUser() user: JwtUser,
+    @Body() dto: UpdateExpenseDto,
+  ) {
+    return this.pnl.updateExpense(user, id, expenseId, dto);
+  }
+
+  @Delete(":id/pnl/expenses/:expenseId")
+  @Auth("promoter", "admin")
+  removeExpense(
+    @Param("id") id: string,
+    @Param("expenseId") expenseId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.pnl.removeExpense(user, id, expenseId);
+  }
+
+  @Post(":id/pnl/checklist")
+  @Auth("promoter", "admin")
+  addChecklistItem(
+    @Param("id") id: string,
+    @CurrentUser() user: JwtUser,
+    @Body() dto: CreateChecklistItemDto,
+  ) {
+    return this.pnl.addChecklistItem(user, id, dto);
+  }
+
+  @Patch(":id/pnl/checklist/:itemId")
+  @Auth("promoter", "admin")
+  updateChecklistItem(
+    @Param("id") id: string,
+    @Param("itemId") itemId: string,
+    @CurrentUser() user: JwtUser,
+    @Body() dto: UpdateChecklistItemDto,
+  ) {
+    return this.pnl.updateChecklistItem(user, id, itemId, dto);
+  }
+
+  @Delete(":id/pnl/checklist/:itemId")
+  @Auth("promoter", "admin")
+  removeChecklistItem(
+    @Param("id") id: string,
+    @Param("itemId") itemId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.pnl.removeChecklistItem(user, id, itemId);
   }
 
   @Get(":id")

@@ -59,6 +59,13 @@ const links: NavLink[] = [
     roles: ["promoter", "admin"],
   },
   {
+    href: "/pnl",
+    label: "Night P&L",
+    group: "NIGHT OPS",
+    hint: "What the door took, the venue's split, ticket bands, expenses and the net profit per night.",
+    roles: ["promoter", "admin"],
+  },
+  {
     href: "/invoices",
     label: "Invoices",
     group: "NIGHT OPS",
