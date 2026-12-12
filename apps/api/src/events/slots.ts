@@ -92,8 +92,39 @@ export function parseSlotStart(value: string | undefined): number {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-const hhmm = (date: Date) =>
-  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+/**
+ * The product runs one time zone: South African Standard Time, a fixed UTC+2
+ * with no daylight saving. Instants are stored as true UTC and are shown to
+ * promoters, DJs and guests as the Cape Town clock, which is what every
+ * "HH:MM" a promoter types means. Before this, slot labels were cut from the
+ * UTC parts of the timestamp, so a 20:00 set read as 22:00 on the artist page.
+ */
+const CAPE_TOWN_OFFSET_MINUTES = 2 * 60;
+
+/** The Cape Town wall clock for an instant: use its UTC parts, add the offset. */
+const capeTownClock = (instant: Date) =>
+  new Date(instant.getTime() + CAPE_TOWN_OFFSET_MINUTES * 60_000);
+
+/** "HH:MM" on the Cape Town clock. */
+export const capeTownHhmm = (instant: Date) => {
+  const clock = capeTownClock(instant);
+  return `${String(clock.getUTCHours()).padStart(2, "0")}:${String(clock.getUTCMinutes()).padStart(2, "0")}`;
+};
+
+/** The instant at which the Cape Town day containing `instant` begins. */
+export function capeTownMidnight(instant: Date) {
+  const clock = capeTownClock(instant);
+  return new Date(
+    Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth(), clock.getUTCDate()) -
+      CAPE_TOWN_OFFSET_MINUTES * 60_000,
+  );
+}
+
+/** Minutes after Cape Town midnight that `instant` sits at. */
+export function capeTownMinuteOfDay(instant: Date) {
+  const clock = capeTownClock(instant);
+  return clock.getUTCHours() * 60 + clock.getUTCMinutes();
+}
 
 /**
  * A time more than twelve hours before the doors open is the small hours of the
@@ -105,12 +136,12 @@ const NEXT_DAY_LEAD_MINUTES = 12 * 60;
 /** Resolve a set's "HH:MM" start and end on the night, including past midnight. */
 export function resolveSetWindow(eventDate: Date, startMinute: number, endMinute: number) {
   const minutes = endMinute > startMinute ? endMinute - startMinute : endMinute + 24 * 60 - startMinute;
-  const dayStart = Date.UTC(eventDate.getUTCFullYear(), eventDate.getUTCMonth(), eventDate.getUTCDate());
-  const doorsMinute = eventDate.getUTCHours() * 60 + eventDate.getUTCMinutes();
+  const dayStart = capeTownMidnight(eventDate).getTime();
+  const doorsMinute = capeTownMinuteOfDay(eventDate);
   const afterMidnight = doorsMinute - startMinute > NEXT_DAY_LEAD_MINUTES;
   const startsAt = new Date(dayStart + (afterMidnight ? 24 * 60 : 0) * 60_000 + startMinute * 60_000);
   const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
-  return { startsAt, endsAt, minutes, label: `${hhmm(startsAt)}–${hhmm(endsAt)}` };
+  return { startsAt, endsAt, minutes, label: `${capeTownHhmm(startsAt)}–${capeTownHhmm(endsAt)}` };
 }
 
 /**
@@ -158,7 +189,7 @@ export function buildSlots(
   plan: SlotPlan,
   phases: readonly SlotPhase[] = SLOT_PHASES,
 ) {
-  const dayStart = Date.UTC(eventDate.getUTCFullYear(), eventDate.getUTCMonth(), eventDate.getUTCDate());
+  const dayStart = capeTownMidnight(eventDate).getTime();
   const firstStart = dayStart + plan.slotStartMinute * 60_000;
   const fee = slotFee(plan.djFeePerHour, plan.slotMinutes);
 
@@ -169,7 +200,7 @@ export function buildSlots(
     return {
       startsAt,
       endsAt,
-      label: `${hhmm(startsAt)}–${hhmm(endsAt)}`,
+      label: `${capeTownHhmm(startsAt)}–${capeTownHhmm(endsAt)}`,
       role: phase.role,
       bpmRange: phase.bpmRange,
       genres: phase.genres,

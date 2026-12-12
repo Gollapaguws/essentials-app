@@ -24,13 +24,26 @@ import { prisma } from "@essentials/db";
 const APPLY = process.argv.includes("--apply");
 const DAY = 86_400_000;
 const NEXT_DAY_LEAD_MINUTES = 12 * 60;
+/** SAST, fixed UTC+2: the clock every slot label is cut from. */
+const CAPE_TOWN_OFFSET_MS = 2 * 60 * 60 * 1000;
 
-const dayStart = (date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-const minuteOfDay = (date) => date.getUTCHours() * 60 + date.getUTCMinutes();
-const hhmm = (date) =>
-  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+const capeTownClock = (date) => new Date(date.getTime() + CAPE_TOWN_OFFSET_MS);
+/** Midnight Cape Town of the day `date` falls on. */
+const dayStart = (date) => {
+  const clock = capeTownClock(date);
+  return Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth(), clock.getUTCDate()) - CAPE_TOWN_OFFSET_MS;
+};
+const minuteOfDay = (date) => {
+  const clock = capeTownClock(date);
+  return clock.getUTCHours() * 60 + clock.getUTCMinutes();
+};
+const hhmm = (date) => {
+  const clock = capeTownClock(date);
+  return `${String(clock.getUTCHours()).padStart(2, "0")}:${String(clock.getUTCMinutes()).padStart(2, "0")}`;
+};
 const rangeLabel = (start, end) => `${hhmm(start)}–${hhmm(end)}`;
-const fmt = (date) => `${date.toISOString().slice(0, 10)} ${hhmm(date)}`;
+const fmt = (date) =>
+  `${capeTownClock(date).toISOString().slice(0, 10)} ${hhmm(date)} SAST`;
 
 /** Where the set really sits once after-midnight times are read properly. */
 function intendedStart(event, slot) {

@@ -33,10 +33,11 @@ const db = prisma as unknown as {
 
 const promoter: JwtUser = { sub: "promoter-1", email: "p@example.com", role: "promoter" };
 
-const oldStart = new Date("2026-12-27T23:00:00.000Z");
-const oldEnd = new Date("2026-12-28T00:00:00.000Z");
-const newStart = new Date("2026-11-27T23:00:00.000Z");
-const newEnd = new Date("2026-11-28T00:00:00.000Z");
+// 23:00–00:00 on the Cape Town clock (UTC+2).
+const oldStart = new Date("2026-12-27T21:00:00.000Z");
+const oldEnd = new Date("2026-12-27T22:00:00.000Z");
+const newStart = new Date("2026-11-27T21:00:00.000Z");
+const newEnd = new Date("2026-11-27T22:00:00.000Z");
 
 const event = {
   id: "event-1",

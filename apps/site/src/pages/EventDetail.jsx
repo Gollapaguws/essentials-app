@@ -4,17 +4,9 @@ import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import { setPageMeta, setRobots, setStructuredData, shareImage } from "@/lib/share";
 import { API_BASE, SITE_URL } from "@/lib/apiBase";
+import { whenLong as when } from "@/lib/when";
 
 const API_URL = API_BASE;
-
-const when = (date) => {
-  const d = new Date(date);
-  return `${d.toLocaleDateString(undefined, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  })} · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-};
 
 const ticketHref = (event) =>
   event.ticketUrl ??

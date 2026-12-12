@@ -1,8 +1,10 @@
 import { BadRequestException } from "@nestjs/common";
 import { buildSlots, normalizePlan, phaseForOffset, resolveSetWindow, slotFee } from "./slots";
 
-const eventDate = new Date("2027-03-13T00:00:00.000Z");
-const nightDate = new Date("2027-03-13T19:00:00.000Z");
+// Cape Town is UTC+2: midnight on the 13th is 22:00Z on the 12th, and a night
+// that opens at 19:00 is 17:00Z.
+const eventDate = new Date("2027-03-12T22:00:00.000Z");
+const nightDate = new Date("2027-03-13T17:00:00.000Z");
 
 describe("normalizePlan", () => {
   it("returns null when no slot plan was sent (legacy events still work)", () => {
@@ -81,8 +83,8 @@ describe("resolveSetWindow", () => {
   it("keeps an evening set on the event's date", () => {
     const window = resolveSetWindow(nightDate, 20 * 60, 22 * 60);
 
-    expect(window.startsAt.toISOString()).toBe("2027-03-13T20:00:00.000Z");
-    expect(window.endsAt.toISOString()).toBe("2027-03-13T22:00:00.000Z");
+    expect(window.startsAt.toISOString()).toBe("2027-03-13T18:00:00.000Z");
+    expect(window.endsAt.toISOString()).toBe("2027-03-13T20:00:00.000Z");
     expect(window.minutes).toBe(120);
     expect(window.label).toBe("20:00–22:00");
   });
@@ -90,23 +92,24 @@ describe("resolveSetWindow", () => {
   it("reads 00:00 on a night that opens at 19:00 as the next morning", () => {
     const window = resolveSetWindow(nightDate, 0, 2 * 60);
 
-    expect(window.startsAt.toISOString()).toBe("2027-03-14T00:00:00.000Z");
-    expect(window.endsAt.toISOString()).toBe("2027-03-14T02:00:00.000Z");
+    expect(window.startsAt.toISOString()).toBe("2027-03-13T22:00:00.000Z");
+    expect(window.endsAt.toISOString()).toBe("2027-03-14T00:00:00.000Z");
     expect(window.label).toBe("00:00–02:00");
   });
 
   it("rolls only the end of a set that runs past midnight", () => {
     const window = resolveSetWindow(nightDate, 23 * 60, 60);
 
-    expect(window.startsAt.toISOString()).toBe("2027-03-13T23:00:00.000Z");
-    expect(window.endsAt.toISOString()).toBe("2027-03-14T01:00:00.000Z");
+    expect(window.startsAt.toISOString()).toBe("2027-03-13T21:00:00.000Z");
+    expect(window.endsAt.toISOString()).toBe("2027-03-13T23:00:00.000Z");
     expect(window.minutes).toBe(120);
   });
 
   it("does not push a morning event's early set to the following day", () => {
-    const window = resolveSetWindow(new Date("2027-03-13T10:25:00.000Z"), 0, 2 * 60);
+    // 10:25 Cape Town is 08:25Z; a 00:00 set is that morning, not the next one.
+    const window = resolveSetWindow(new Date("2027-03-13T08:25:00.000Z"), 0, 2 * 60);
 
-    expect(window.startsAt.toISOString()).toBe("2027-03-13T00:00:00.000Z");
+    expect(window.startsAt.toISOString()).toBe("2027-03-12T22:00:00.000Z");
   });
 });
 
@@ -144,9 +147,9 @@ describe("buildSlots", () => {
     });
 
     expect(slots).toHaveLength(4);
-    expect(slots[0].startsAt.toISOString()).toBe("2027-03-13T20:00:00.000Z");
-    expect(slots[3].startsAt.toISOString()).toBe("2027-03-13T23:00:00.000Z");
-    expect(slots[3].endsAt.toISOString()).toBe("2027-03-14T00:00:00.000Z");
+    expect(slots[0].startsAt.toISOString()).toBe("2027-03-13T18:00:00.000Z");
+    expect(slots[3].startsAt.toISOString()).toBe("2027-03-13T21:00:00.000Z");
+    expect(slots[3].endsAt.toISOString()).toBe("2027-03-13T22:00:00.000Z");
     expect(slots.map((s) => s.label)).toEqual(["20:00–21:00", "21:00–22:00", "22:00–23:00", "23:00–00:00"]);
     expect(slots.every((s) => s.fee === 500)).toBe(true);
   });
@@ -161,7 +164,7 @@ describe("buildSlots", () => {
     });
 
     expect(slots[0].label).toBe("19:30–21:00");
-    expect(slots[2].endsAt.toISOString()).toBe("2027-03-14T00:00:00.000Z");
+    expect(slots[2].endsAt.toISOString()).toBe("2027-03-13T22:00:00.000Z");
     expect(slots.map((s) => s.fee)).toEqual([600, 600, 600]);
   });
 });

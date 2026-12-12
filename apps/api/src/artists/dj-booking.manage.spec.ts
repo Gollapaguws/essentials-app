@@ -413,8 +413,9 @@ describe("DjBookingService.decide — writing the set time on confirmation", () 
     expect(db.eventSlot.create).toHaveBeenCalledWith({
       data: {
         eventId: "event-1",
-        startsAt: new Date("2099-03-13T20:00:00.000Z"),
-        endsAt: new Date("2099-03-13T22:00:00.000Z"),
+        // 20:00 on the Cape Town clock (UTC+2) is 18:00Z.
+        startsAt: new Date("2099-03-13T18:00:00.000Z"),
+        endsAt: new Date("2099-03-13T20:00:00.000Z"),
         label: "20:00–22:00",
         fee: 1200,
       },
@@ -425,8 +426,8 @@ describe("DjBookingService.decide — writing the set time on confirmation", () 
         status: "confirmed",
         slot: "20:00–22:00",
         slotId: "slot-new",
-        startAt: new Date("2099-03-13T20:00:00.000Z"),
-        endAt: new Date("2099-03-13T22:00:00.000Z"),
+        startAt: new Date("2099-03-13T18:00:00.000Z"),
+        endAt: new Date("2099-03-13T20:00:00.000Z"),
         performanceFee: 1200,
       },
     });
@@ -437,8 +438,8 @@ describe("DjBookingService.decide — writing the set time on confirmation", () 
     db.eventSlot.findFirst.mockResolvedValue({
       id: "slot-1",
       label: "20:00–22:00",
-      startsAt: new Date("2099-03-13T20:00:00.000Z"),
-      endsAt: new Date("2099-03-13T22:00:00.000Z"),
+      startsAt: new Date("2099-03-13T18:00:00.000Z"),
+      endsAt: new Date("2099-03-13T20:00:00.000Z"),
       fee: 900,
     });
 
@@ -515,8 +516,9 @@ describe("DjBookingService.decide — writing the set time on confirmation", () 
 
     expect(db.eventSlot.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        startsAt: new Date("2099-03-14T00:00:00.000Z"),
-        endsAt: new Date("2099-03-14T02:00:00.000Z"),
+        // Midnight Cape Town on the 14th is 22:00Z on the 13th.
+        startsAt: new Date("2099-03-13T22:00:00.000Z"),
+        endsAt: new Date("2099-03-14T00:00:00.000Z"),
         label: "00:00–02:00",
         fee: 1200,
       }),
@@ -535,8 +537,8 @@ describe("DjBookingService.decide — writing the set time on confirmation", () 
 
     expect(db.eventSlot.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        startsAt: new Date("2099-03-13T23:00:00.000Z"),
-        endsAt: new Date("2099-03-14T01:00:00.000Z"),
+        startsAt: new Date("2099-03-13T21:00:00.000Z"),
+        endsAt: new Date("2099-03-13T23:00:00.000Z"),
         label: "23:00–01:00",
         fee: 1200,
       }),
