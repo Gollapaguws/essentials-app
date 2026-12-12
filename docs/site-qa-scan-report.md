@@ -39,10 +39,12 @@ and `/api/auth/me` correctly returns 401.
 | Low | 7 |
 | **Total** | **15** |
 
-Two blockers moved after this snapshot: `SITE-001` no longer reproduces (the apex
-now serves the current build — see the status line in §3), and `SITE-002` is
-fixed in the source but not yet deployed. The counts above are the scan run as
-performed on 2026-12-12 and are left unchanged.
+All four Blocker/High findings moved after this snapshot: `SITE-001` no longer
+reproduces (the apex now serves the current build), `SITE-002` is deployed and a
+P1 re-scan returns 45 pass / 0 findings, `SITE-003` is fixed in the site's
+`setPageMeta`, and `SITE-004` no longer reproduces now that the apex uses the
+repo vhost. The counts above are the scan run as performed on 2026-12-12 and are
+left unchanged.
 
 **Top 5 issues**
 
@@ -176,11 +178,12 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   render the changelog for everyone (or split the members-only section out).
   If the page is intentionally members-only, remove it from public navigation
   and the sitemap, and treat the redirect as intended.
-- **Status (2026-12-12):** fixed in the source — `WhatsNew.jsx` no longer calls
-  `useAuth()`, so a signed-out visitor gets the changelog instead of a bounce to
-  `/login`, and the `WHAT'S NEW` nav entry is no longer marked members-only. The
-  fix is not deployed at the time of writing; re-scan after the next site deploy
-  to move this finding to closed.
+- **Status (2026-12-12):** closed. `WhatsNew.jsx` no longer calls `useAuth()`, so
+  a signed-out visitor gets the changelog instead of a bounce to `/login`, and
+  the `WHAT'S NEW` nav entry is no longer marked members-only. Deployed in build
+  `assets/index-Dz-kOrLA.js`; a re-run of `node scripts/scan-site.mjs --base
+  https://sonus.essentialsedm.com --routes all --viewports all --only P1`
+  returned **45 pass, 0 fail, 0 findings** (exit 0).
 
 ### SITE-003 — Apex pages have no canonical, `og:url` or Twitter card
 
@@ -206,9 +209,17 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   and only `Essentials.jsx` passes `origin: ESSENTIALS_URL`. Shared routes such
   as `Events.jsx` and `Privacy.jsx` pass only `path`, so on the apex they would
   emit a **sonus** canonical even after the current build is deployed.
-- **Suggested fix:** deploy the current build (SITE-001), then make `setPageMeta`
-  derive the room from `window.location.host` (or pass `origin`/`brand` on every
-  shared route) before treating P4 as fixed. Larger than a copy change.
+- **Suggested fix:** deploy the current build (SITE-001), then make
+  `setPageMeta` derive the room from `window.location.host` (or pass
+  `origin`/`brand` on every shared route) before treating P4 as fixed. Larger
+  than a copy change.
+- **Status (2026-12-12):** fixed in `apps/site/src/lib/share.js`.
+  `setPageMeta` now derives `origin` from `window.location.origin` and picks the
+  brand and default title/description from the requested room
+  (`isEssentialsRoom()`), with explicit `origin`/`brand` still winning. A shared
+  route opened on the apex therefore emits `https://essentialsedm.com/...` as
+  its canonical and `og:url` instead of the label's URL. Deployed with the next
+  site build; re-run P4 on both hosts to close with evidence.
 
 ### SITE-004 — Apex security headers: no CSP, no Permissions-Policy, HSTS without subdomains
 
@@ -235,6 +246,14 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Suggested fix:** add the sonus header set at the apex edge; extend HSTS to
   subdomains. Keep this a launch blocker only if the legacy app remains at the
   apex after SITE-001 is fixed.
+- **Status (2026-12-12):** closed. The apex is now served by the same repo vhost
+  (`deploy/nginx-essentialsedm.conf` + `deploy/nginx-security-headers.conf`), so
+  both hosts answer with `Strict-Transport-Security: max-age=31536000;
+  includeSubDomains`, `Content-Security-Policy: frame-ancestors 'self';
+  object-src 'none'; base-uri 'self'`, `Permissions-Policy`, `nosniff`,
+  `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy:
+  strict-origin-when-cross-origin`. Verified with `curl -sSI` against both
+  origins; no code change was needed beyond the SITE-001 deployment fix.
 
 ### SITE-005 — Aliases and slash variants return 200 instead of redirecting
 
