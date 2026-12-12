@@ -474,6 +474,55 @@ describe("DjBookingService.decide — writing the set time on confirmation", () 
     expect(db.eventSlot.create).not.toHaveBeenCalled();
   });
 
+  it("refuses a set that overlaps a slot already on the night", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.eventSlot.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ label: "22:00–00:00" });
+
+    await expect(
+      service().decide(promoter, "booking-1", { confirm: true, startTime: "21:00", endTime: "23:00" }),
+    ).rejects.toThrow(/overlaps 22:00–00:00/i);
+    expect(db.eventSlot.create).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to reuse a slot whose length differs from the requested set", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.eventSlot.findFirst.mockResolvedValue({
+      id: "slot-1",
+      label: "20:00–22:00",
+      startsAt: new Date("2099-03-13T20:00:00.000Z"),
+      endsAt: new Date("2099-03-13T22:00:00.000Z"),
+      fee: 1200,
+    });
+
+    await expect(
+      service().decide(promoter, "booking-1", { confirm: true, startTime: "20:00", endTime: "23:00" }),
+    ).rejects.toThrow(/already booked as 20:00–22:00/i);
+    expect(db.eventSlot.create).not.toHaveBeenCalled();
+  });
+
+  it("reads a 00:00 set as the small hours of the next day", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.update.mockResolvedValue({ id: "booking-1", status: "confirmed", slotId: "slot-new" });
+
+    await service().decide(promoter, "booking-1", {
+      confirm: true,
+      startTime: "00:00",
+      endTime: "02:00",
+    });
+
+    expect(db.eventSlot.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        startsAt: new Date("2099-03-14T00:00:00.000Z"),
+        endsAt: new Date("2099-03-14T02:00:00.000Z"),
+        label: "00:00–02:00",
+        fee: 1200,
+      }),
+    });
+  });
+
   it("reads a past-midnight end as the next morning", async () => {
     db.artistBooking.findUnique.mockResolvedValue(applyBooking());
     db.artistBooking.update.mockResolvedValue({ id: "booking-1", status: "confirmed", slotId: "slot-new" });

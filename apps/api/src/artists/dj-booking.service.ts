@@ -4,10 +4,7 @@ import { prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import { canManageEvent, eventScope } from "../common/org-scope";
 import { NotificationsService } from "../notifications/notifications.service";
-import { parseSlotStart, slotFee, SLOT_MINUTES_RANGE } from "../events/slots";
-
-const utcHhmm = (date: Date) =>
-  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+import { parseSlotStart, resolveSetWindow, slotFee, SLOT_MINUTES_RANGE } from "../events/slots";
 
 /**
  * DJ booking flow:
@@ -341,28 +338,23 @@ export class DjBookingService {
 
       const startMinute = parseSlotStart(input.startTime);
       const endMinute = parseSlotStart(input.endTime);
-      const minutes =
-        endMinute > startMinute ? endMinute - startMinute : endMinute + 24 * 60 - startMinute;
+      const { startsAt, endsAt, minutes, label } = resolveSetWindow(booking.event.date, startMinute, endMinute);
       if (minutes < SLOT_MINUTES_RANGE.min || minutes > SLOT_MINUTES_RANGE.max) {
         throw new BadRequestException(
           `A set must be between ${SLOT_MINUTES_RANGE.min} and ${SLOT_MINUTES_RANGE.max} minutes`,
         );
       }
 
-      const dayStart = Date.UTC(
-        booking.event.date.getUTCFullYear(),
-        booking.event.date.getUTCMonth(),
-        booking.event.date.getUTCDate(),
-      );
-      const startsAt = new Date(dayStart + startMinute * 60_000);
-      const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
-      const label = `${utcHhmm(startsAt)}–${utcHhmm(endsAt)}`;
-
       // A time that already exists on the night reuses that slot; the same DJ
       // cannot be on it twice, and nobody can replace its confirmed holder.
       const existing = await prisma.eventSlot.findFirst({
         where: { eventId: booking.eventId, startsAt },
       });
+      if (existing && existing.endsAt.getTime() !== endsAt.getTime()) {
+        throw new ConflictException(
+          `That time is already booked as ${existing.label} — pick a set that fits the night.`,
+        );
+      }
       if (existing) {
         const holder = await prisma.artistBooking.findFirst({
           where: {
@@ -383,6 +375,21 @@ export class DjBookingService {
           performanceFee: existing.fee,
         };
       } else {
+        // Slots are compared by range, not by start: 22:00–00:00 overlaps
+        // 23:00–01:00 even though their starts differ.
+        const clash = await prisma.eventSlot.findFirst({
+          where: {
+            eventId: booking.eventId,
+            startsAt: { lt: endsAt },
+            endsAt: { gt: startsAt },
+          },
+          select: { label: true },
+        });
+        if (clash) {
+          throw new ConflictException(
+            `That set overlaps ${clash.label} — pick a time that does not clash.`,
+          );
+        }
         const fee = slotFee(booking.event.djFeePerHour, minutes);
         const created = await prisma.eventSlot.create({
           data: { eventId: booking.eventId, startsAt, endsAt, label, fee },
