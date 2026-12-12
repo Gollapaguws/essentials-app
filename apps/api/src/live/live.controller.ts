@@ -110,16 +110,23 @@ export class LiveController {
   @UseGuards(SupabaseAuthGuard)
   @Auth("admin")
   encoderSettings() {
-    const key = this.config.get("MELD_STREAM_KEY") ?? "";
+    const key = (this.config.get("MELD_STREAM_KEY") ?? "").trim();
     // 443 carries both HTTPS and plain RTMP (nginx stream ssl_preread), so an
     // encoder that only fills in server + key lands on the MediaMTX path too.
     const server = "rtmp://sonus.essentialsedm.com:443";
+    const status = this.live.status();
     return {
       server,
       streamKey: key,
+      // An empty key makes Meld "connect" to the bare server URL and fail; say
+      // so here instead of leaving the operator to guess from a black player.
+      streamKeyPresent: !!key,
       fullUrl: key ? `${server}/${key}` : server,
       viewerHls: "https://sonus.essentialsedm.com/hls/live.m3u8",
       viewerRtsp: `rtsp://sonus.essentialsedm.com:8554/${key}`,
+      // What the server can see right now, so the Streaming screen can show
+      // "encoder connected" or "waiting for the encoder" without a second call.
+      encoderLive: status.studioLive,
     };
   }
 
