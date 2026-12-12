@@ -5,15 +5,9 @@ import SiteFooter from "@/components/SiteFooter";
 import { setPageMeta } from "@/lib/share";
 import { API_BASE } from "@/lib/apiBase";
 import { NEWSLETTER_SIGNUP_URL } from "@/lib/newsletter";
+import { whenDay as when } from "@/lib/when";
 
 const API_URL = API_BASE;
-
-const when = (date) =>
-  new Date(date).toLocaleDateString(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
 
 /** Public lineup: every announced night, readable without an account. */
 export default function Events() {

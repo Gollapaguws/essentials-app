@@ -7,7 +7,14 @@ import { ConfigService } from "@nestjs/config";
 import { LoyaltyService } from "../loyalty/loyalty.service";
 import { DjBookingService } from "../artists/dj-booking.service";
 import { VenuesService } from "../venues/venues.service";
-import { buildSlots, DEFAULT_SLOT_COUNT, normalizePlan, SLOT_PHASES } from "./slots";
+import {
+  buildSlots,
+  capeTownHhmm,
+  capeTownMidnight,
+  DEFAULT_SLOT_COUNT,
+  normalizePlan,
+  SLOT_PHASES,
+} from "./slots";
 import { canPlanNightArc, loadNightArc, normalizeNightArc, parseNightArc } from "./night-arc";
 import { pageArgs, parsePaging, type Paging } from "../common/paging";
 import {
@@ -36,13 +43,8 @@ export interface EventUpdateInput {
   doorFee?: number;
 }
 
-/** Minutes after midnight → "HH:MM", matching the slot plan input. */
-const minuteToHhmm = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-
 /** A slot label always shows the set time in UTC, like `buildSlots`. */
-const utcHhmm = (date: Date) =>
-  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+
 
 /** Every query is role-scoped: guests see own data, promoters their events, venue managers their venues, admin all. */
 @Injectable()
@@ -628,10 +630,10 @@ export class EventsService {
       data.date = date;
     }
 
-    const oldDay = Date.UTC(event.date.getUTCFullYear(), event.date.getUTCMonth(), event.date.getUTCDate());
-    const newDay = date
-      ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-      : oldDay;
+    // Night boundaries are Cape Town days, not UTC days: an event just after
+    // midnight belongs to the previous night.
+    const oldDay = capeTownMidnight(event.date).getTime();
+    const newDay = date ? capeTownMidnight(date).getTime() : oldDay;
 
     if (newDay === oldDay) return prisma.event.update({ where: { id: eventId }, data });
 
@@ -665,7 +667,7 @@ export class EventsService {
         const times = movedSlots.get(slot.id)!;
         return prisma.eventSlot.update({
           where: { id: slot.id },
-          data: { ...times, label: `${utcHhmm(times.startsAt)}–${utcHhmm(times.endsAt)}` },
+          data: { ...times, label: `${capeTownHhmm(times.startsAt)}–${capeTownHhmm(times.endsAt)}` },
         });
       }),
       ...bookings.map((booking) => {
