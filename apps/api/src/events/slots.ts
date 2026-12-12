@@ -92,6 +92,27 @@ export function parseSlotStart(value: string | undefined): number {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
+const hhmm = (date: Date) =>
+  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+
+/**
+ * A time more than twelve hours before the doors open is the small hours of the
+ * following morning, not the morning of the event: "00:00" on a night that opens
+ * at 19:00 is midnight after the night, while 20:00 stays on the event's date.
+ */
+const NEXT_DAY_LEAD_MINUTES = 12 * 60;
+
+/** Resolve a set's "HH:MM" start and end on the night, including past midnight. */
+export function resolveSetWindow(eventDate: Date, startMinute: number, endMinute: number) {
+  const minutes = endMinute > startMinute ? endMinute - startMinute : endMinute + 24 * 60 - startMinute;
+  const dayStart = Date.UTC(eventDate.getUTCFullYear(), eventDate.getUTCMonth(), eventDate.getUTCDate());
+  const doorsMinute = eventDate.getUTCHours() * 60 + eventDate.getUTCMinutes();
+  const afterMidnight = doorsMinute - startMinute > NEXT_DAY_LEAD_MINUTES;
+  const startsAt = new Date(dayStart + (afterMidnight ? 24 * 60 : 0) * 60_000 + startMinute * 60_000);
+  const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+  return { startsAt, endsAt, minutes, label: `${hhmm(startsAt)}–${hhmm(endsAt)}` };
+}
+
 /**
  * Normalise the promoter's slot plan. Returns null when no plan was sent at all,
  * which keeps events without slots (and their legacy day/evening/late-night flow)
@@ -126,9 +147,6 @@ export function normalizePlan(input: {
 
   return { djFeePerHour, budget, slotCount, slotMinutes, slotStartMinute: parseSlotStart(input.slotStart ?? undefined) };
 }
-
-const hhmm = (date: Date) =>
-  `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
 
 /**
  * Cut the night into `slotCount` back-to-back slots of `slotMinutes` from

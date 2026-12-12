@@ -1,7 +1,8 @@
 import { BadRequestException } from "@nestjs/common";
-import { buildSlots, normalizePlan, phaseForOffset, slotFee } from "./slots";
+import { buildSlots, normalizePlan, phaseForOffset, resolveSetWindow, slotFee } from "./slots";
 
 const eventDate = new Date("2027-03-13T00:00:00.000Z");
+const nightDate = new Date("2027-03-13T19:00:00.000Z");
 
 describe("normalizePlan", () => {
   it("returns null when no slot plan was sent (legacy events still work)", () => {
@@ -73,6 +74,39 @@ describe("phaseForOffset", () => {
 
   it("keeps a night longer than eight hours in the closing phase", () => {
     expect(phaseForOffset(600).role).toBe("The Closer (Euphoric)");
+  });
+});
+
+describe("resolveSetWindow", () => {
+  it("keeps an evening set on the event's date", () => {
+    const window = resolveSetWindow(nightDate, 20 * 60, 22 * 60);
+
+    expect(window.startsAt.toISOString()).toBe("2027-03-13T20:00:00.000Z");
+    expect(window.endsAt.toISOString()).toBe("2027-03-13T22:00:00.000Z");
+    expect(window.minutes).toBe(120);
+    expect(window.label).toBe("20:00–22:00");
+  });
+
+  it("reads 00:00 on a night that opens at 19:00 as the next morning", () => {
+    const window = resolveSetWindow(nightDate, 0, 2 * 60);
+
+    expect(window.startsAt.toISOString()).toBe("2027-03-14T00:00:00.000Z");
+    expect(window.endsAt.toISOString()).toBe("2027-03-14T02:00:00.000Z");
+    expect(window.label).toBe("00:00–02:00");
+  });
+
+  it("rolls only the end of a set that runs past midnight", () => {
+    const window = resolveSetWindow(nightDate, 23 * 60, 60);
+
+    expect(window.startsAt.toISOString()).toBe("2027-03-13T23:00:00.000Z");
+    expect(window.endsAt.toISOString()).toBe("2027-03-14T01:00:00.000Z");
+    expect(window.minutes).toBe(120);
+  });
+
+  it("does not push a morning event's early set to the following day", () => {
+    const window = resolveSetWindow(new Date("2027-03-13T10:25:00.000Z"), 0, 2 * 60);
+
+    expect(window.startsAt.toISOString()).toBe("2027-03-13T00:00:00.000Z");
   });
 });
 
