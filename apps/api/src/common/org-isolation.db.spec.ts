@@ -377,7 +377,7 @@ describeDb("Workspace isolation (database)", () => {
     });
 
     it("refuses to decide another workspace's applications", async () => {
-      await expect(djBookings.decide(dualInB, "iso-bk-a", false)).rejects.toBeInstanceOf(
+      await expect(djBookings.decide(dualInB, "iso-bk-a", { confirm: false })).rejects.toBeInstanceOf(
         ForbiddenException,
       );
       await expect(doorGigs.decide(dualInB, "iso-db-a", false)).rejects.toBeInstanceOf(

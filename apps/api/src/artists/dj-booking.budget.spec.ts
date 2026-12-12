@@ -80,7 +80,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 1200));
     db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 495 } });
 
-    await service().decide(promoter, "booking-1", true);
+    await service().decide(promoter, "booking-1", { confirm: true });
 
     expect(db.artistBooking.update).toHaveBeenCalledWith({
       where: { id: "booking-1" },
@@ -101,8 +101,8 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 1200));
     db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 990 } });
 
-    await expect(service().decide(promoter, "booking-1", true)).rejects.toThrow(ConflictException);
-    await expect(service().decide(promoter, "booking-1", true)).rejects.toThrow(/over budget/i);
+    await expect(service().decide(promoter, "booking-1", { confirm: true })).rejects.toThrow(ConflictException);
+    await expect(service().decide(promoter, "booking-1", { confirm: true })).rejects.toThrow(/over budget/i);
     expect(db.artistBooking.update).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
   });
@@ -112,7 +112,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 0 } });
     db.doorBooking.aggregate.mockResolvedValue({ _sum: { fee: 800 } });
 
-    await expect(service().decide(promoter, "booking-1", true)).rejects.toThrow(/over budget/i);
+    await expect(service().decide(promoter, "booking-1", { confirm: true })).rejects.toThrow(/over budget/i);
     expect(db.artistBooking.update).not.toHaveBeenCalled();
   });
 
@@ -120,7 +120,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 1200));
     db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 990 } });
 
-    await expect(service().decide(promoter, "booking-1", true)).rejects.toThrow(
+    await expect(service().decide(promoter, "booking-1", { confirm: true })).rejects.toThrow(
       /R495.*R990.*R1,200/,
     );
   });
@@ -129,7 +129,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(210, 1200));
     db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 990 } });
 
-    await service().decide(promoter, "booking-1", true);
+    await service().decide(promoter, "booking-1", { confirm: true });
 
     expect(db.artistBooking.update).toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
   it("keeps confirming when the promoter set no ceiling", async () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 0));
 
-    await service().decide(promoter, "booking-1", true);
+    await service().decide(promoter, "booking-1", { confirm: true });
 
     expect(db.artistBooking.aggregate).not.toHaveBeenCalled();
     expect(db.artistBooking.update).toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 1200));
     db.artistBooking.findFirst.mockResolvedValue({ id: "other-booking" });
 
-    await expect(service().decide(promoter, "booking-1", true)).rejects.toThrow(/already holds that slot/);
+    await expect(service().decide(promoter, "booking-1", { confirm: true })).rejects.toThrow(/already holds that slot/);
     expect(db.artistBooking.update).not.toHaveBeenCalled();
   });
 
@@ -155,7 +155,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 100));
     db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 990 } });
 
-    await service().decide(promoter, "booking-1", false);
+    await service().decide(promoter, "booking-1", { confirm: false });
 
     expect(db.artistBooking.aggregate).not.toHaveBeenCalled();
     expect(db.artistBooking.update).toHaveBeenCalledWith({
@@ -168,7 +168,7 @@ describe("DjBookingService.decide — budget is a hard ceiling", () => {
     db.artistBooking.findUnique.mockResolvedValue(application(495, 1200));
     db.artistBooking.findMany.mockResolvedValue([{ artist: { userId: "artist-user-2" } }]);
 
-    await service().decide(promoter, "booking-1", false, "  Going a different direction  ");
+    await service().decide(promoter, "booking-1", { confirm: false, reason: "  Going a different direction  " });
 
     expect(db.artistBooking.update).toHaveBeenCalledWith({
       where: { id: "booking-1" },

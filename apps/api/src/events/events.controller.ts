@@ -32,10 +32,6 @@ class CreateEventDto {
   /** Whether to book a door host; the fee below counts against the budget. */
   @IsOptional() @IsBoolean() doorEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) doorFee?: number;
-  @IsOptional() @IsInt() @Min(1) slotCount?: number;
-  @IsOptional() @IsInt() @Min(15) slotMinutes?: number;
-  /** "HH:MM" — when the first slot starts on the event date. */
-  @IsOptional() @IsString() slotStart?: string;
 }
 
 class DoorCheckInDto {
@@ -63,9 +59,6 @@ class UpdateEventDto {
   @IsOptional() @IsInt() @Min(0) budget?: number;
   @IsOptional() @IsBoolean() doorEnabled?: boolean;
   @IsOptional() @IsInt() @Min(0) doorFee?: number;
-  @IsOptional() @IsInt() @Min(1) slotCount?: number;
-  @IsOptional() @IsInt() @Min(15) slotMinutes?: number;
-  @IsOptional() @IsString() slotStart?: string;
 }
 
 class SlotFeeDto {

@@ -28,8 +28,9 @@ const statusColor = (status: string) =>
       : paper.muted;
 
 /**
- * DJ tab: open slots to apply for, the gigs already agreed, and the money those
- * gigs have earned. Promoters see the Staff tab instead; admins see both.
+ * DJ tab: open events to apply for (the promoter allocates the slot), the gigs
+ * already agreed, and the money those gigs have earned. Promoters see the Staff
+ * tab instead; admins see both.
  */
 export default function Gigs() {
   const [gigs, setGigs] = useState<Gig[]>([]);
@@ -79,16 +80,16 @@ export default function Gigs() {
     }, []),
   );
 
-  const apply = async (slotId: string) => {
-    setApplying(slotId);
+  const apply = async (eventId: string) => {
+    setApplying(eventId);
     setError(null);
     setNotice(null);
     try {
-      await api.post("/artists/gig-calendar/apply", { slotId });
-      setNotice("Application sent — the promoter will confirm.");
+      await api.post("/artists/gig-calendar/apply", { eventId });
+      setNotice("Application sent — the promoter will allocate a time slot and confirm.");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not apply for that slot.");
+      setError(err instanceof Error ? err.message : "Could not apply for that event.");
     } finally {
       setApplying(null);
     }
@@ -130,7 +131,7 @@ export default function Gigs() {
       </View>
 
       <View style={s.card}>
-        <Text style={s.cardTitle}>OPEN SLOTS</Text>
+        <Text style={s.cardTitle}>OPEN EVENTS</Text>
         {open.map((event) => (
           <View key={event.id} style={s.block}>
             <Text style={s.eventTitle}>{event.title}</Text>
@@ -176,24 +177,23 @@ export default function Gigs() {
                           <Text style={[s.meta, { color: paper.muted }]}>
                             Taken — this slot is filled.
                           </Text>
-                        ) : (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={applying === slot.id}
-                            onPress={() => apply(slot.id)}
-                            style={[s.apply, applying === slot.id && s.slotBusy]}
-                          >
-                            <Text style={s.applyText}>
-                              {applying === slot.id ? "SENDING…" : "APPLY FOR THIS SLOT"}
-                            </Text>
-                          </Pressable>
-                        )}
+                        ) : null}
                       </View>
                     )}
                   </Pressable>
                 );
               })}
             </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={applying === event.id}
+              onPress={() => apply(event.id)}
+              style={[s.apply, applying === event.id && s.slotBusy]}
+            >
+              <Text style={s.applyText}>
+                {applying === event.id ? "SENDING…" : "APPLY FOR THIS EVENT"}
+              </Text>
+            </Pressable>
           </View>
         ))}
         {!open.length && <Text style={s.empty}>No open nights right now — you'll get a DJ call.</Text>}
@@ -223,7 +223,7 @@ export default function Gigs() {
             </View>
           </View>
         ))}
-        {!upcoming.length && <Text style={s.empty}>No gigs yet. Apply for an open slot above.</Text>}
+        {!upcoming.length && <Text style={s.empty}>No gigs yet. Apply for an open event above.</Text>}
       </View>
     </ScrollView>
   );

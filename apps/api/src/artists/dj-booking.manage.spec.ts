@@ -13,8 +13,9 @@ jest.mock("@essentials/db", () => ({
       findMany: jest.fn(),
       update: jest.fn(),
       aggregate: jest.fn(),
+      count: jest.fn(),
     },
-    eventSlot: { findUnique: jest.fn() },
+    eventSlot: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
     doorBooking: { aggregate: jest.fn() },
   },
 }));
@@ -27,8 +28,9 @@ const db = prisma as unknown as {
     findMany: jest.Mock;
     update: jest.Mock;
     aggregate: jest.Mock;
+    count: jest.Mock;
   };
-  eventSlot: { findUnique: jest.Mock };
+  eventSlot: { findUnique: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
   doorBooking: { aggregate: jest.Mock };
 };
 
@@ -59,6 +61,8 @@ function booking(overrides: Record<string, unknown> = {}) {
       title: "Frequency",
       promoterId: "promoter-1",
       budget: 5000,
+      djFeePerHour: 600,
+      slotCount: 10,
       date: new Date("2099-03-13T18:00:00.000Z"),
       venue: { name: "The Venue" },
     },
@@ -86,7 +90,10 @@ beforeEach(() => {
   db.artistBooking.findMany.mockReset().mockResolvedValue([]);
   db.artistBooking.update.mockReset().mockResolvedValue({ id: "booking-1", status: "cancelled" });
   db.artistBooking.aggregate.mockReset().mockResolvedValue({ _sum: { performanceFee: 750 } });
+  db.artistBooking.count.mockReset().mockResolvedValue(0);
   db.eventSlot.findUnique.mockReset().mockResolvedValue(slot());
+  db.eventSlot.findFirst.mockReset().mockResolvedValue(null);
+  db.eventSlot.create.mockReset().mockResolvedValue({ id: "slot-new" });
   db.doorBooking.aggregate.mockReset().mockResolvedValue({ _sum: { fee: 0 } });
   deliver.mockReset();
 });
@@ -278,5 +285,212 @@ describe("DjBookingService.move", () => {
       ["artist-user-2"],
       expect.objectContaining({ title: expect.stringContaining("Slot open again") }),
     );
+  });
+});
+
+describe("DjBookingService.decide — allocating a slot on confirmation", () => {
+  const applyBooking = () =>
+    booking({ slotId: null, slot: null, performanceFee: 0, status: "pending" });
+
+  it("allocates the chosen slot and confirms in one action", async () => {
+    db.artistBooking.findUnique
+      .mockResolvedValueOnce(applyBooking())
+      .mockResolvedValueOnce({ id: "booking-1", status: "confirmed", slotId: "slot-2", performanceFee: 900 });
+    db.artistBooking.update.mockResolvedValue({
+      id: "booking-1",
+      status: "confirmed",
+      slotId: "slot-2",
+      slot: "21:00–22:00",
+      performanceFee: 900,
+    });
+
+    const result = await service().decide(promoter, "booking-1", { confirm: true, slotId: "slot-2" });
+
+    expect(db.eventSlot.findUnique).toHaveBeenCalledWith({ where: { id: "slot-2" } });
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: {
+        status: "confirmed",
+        slot: "21:00–22:00",
+        slotId: "slot-2",
+        startAt: slot().startsAt,
+        endAt: slot().endsAt,
+        performanceFee: 900,
+      },
+    });
+    expect(result).toMatchObject({ slotId: "slot-2", performanceFee: 900 });
+    expect(deliver).toHaveBeenCalledWith(
+      ["artist-user-1"],
+      expect.objectContaining({
+        title: expect.stringContaining("CONFIRMED"),
+        body: expect.stringMatching(/21:00–22:00.*Fee: 900/),
+      }),
+    );
+  });
+
+  it("checks the budget against the allocated slot's fee", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.aggregate.mockResolvedValue({ _sum: { performanceFee: 4500 } });
+
+    await expect(service().decide(promoter, "booking-1", { confirm: true, slotId: "slot-2" })).rejects.toThrow(
+      /over budget/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to confirm without a slot", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+
+    await expect(service().decide(promoter, "booking-1", { confirm: true })).rejects.toThrow(
+      /start and end time/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a slot from another event", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.eventSlot.findUnique.mockResolvedValue(slot({ eventId: "event-2" }));
+
+    await expect(service().decide(promoter, "booking-1", { confirm: true, slotId: "slot-2" })).rejects.toThrow(
+      /belongs to another event/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a slot another DJ already holds", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "other-booking" });
+
+    await expect(service().decide(promoter, "booking-1", { confirm: true, slotId: "slot-2" })).rejects.toThrow(
+      /already holds that slot/i,
+    );
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("still confirms a legacy booking that carries a day label", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(
+      booking({ slotId: null, slot: "evening", performanceFee: 500, status: "pending" }),
+    );
+
+    await service().decide(promoter, "booking-1", { confirm: true });
+
+    expect(db.eventSlot.findUnique).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: { status: "confirmed" },
+    });
+  });
+
+  it("ignores a slot when declining", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+
+    await service().decide(promoter, "booking-1", { confirm: false, reason: "Not the right fit", slotId: "slot-2" });
+
+    expect(db.eventSlot.findUnique).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: { status: "cancelled", declineReason: "Not the right fit" },
+    });
+  });
+});
+
+describe("DjBookingService.decide — writing the set time on confirmation", () => {
+  const applyBooking = () =>
+    booking({ slotId: null, slot: null, performanceFee: 0, status: "pending" });
+
+  it("creates the slot from the entered time and prices it by the hour", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.update.mockResolvedValue({ id: "booking-1", status: "confirmed", slotId: "slot-new" });
+
+    await service().decide(promoter, "booking-1", {
+      confirm: true,
+      startTime: "20:00",
+      endTime: "22:00",
+    });
+
+    expect(db.eventSlot.create).toHaveBeenCalledWith({
+      data: {
+        eventId: "event-1",
+        startsAt: new Date("2099-03-13T20:00:00.000Z"),
+        endsAt: new Date("2099-03-13T22:00:00.000Z"),
+        label: "20:00–22:00",
+        fee: 1200,
+      },
+    });
+    expect(db.artistBooking.update).toHaveBeenCalledWith({
+      where: { id: "booking-1" },
+      data: {
+        status: "confirmed",
+        slot: "20:00–22:00",
+        slotId: "slot-new",
+        startAt: new Date("2099-03-13T20:00:00.000Z"),
+        endAt: new Date("2099-03-13T22:00:00.000Z"),
+        performanceFee: 1200,
+      },
+    });
+  });
+
+  it("reuses a slot that already starts at that time", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.eventSlot.findFirst.mockResolvedValue({
+      id: "slot-1",
+      label: "20:00–22:00",
+      startsAt: new Date("2099-03-13T20:00:00.000Z"),
+      endsAt: new Date("2099-03-13T22:00:00.000Z"),
+      fee: 900,
+    });
+
+    await service().decide(promoter, "booking-1", {
+      confirm: true,
+      startTime: "20:00",
+      endTime: "22:00",
+    });
+
+    expect(db.eventSlot.create).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ slotId: "slot-1", performanceFee: 900 }) }),
+    );
+  });
+
+  it("refuses when every one of the night's slots is taken", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.count.mockResolvedValue(10);
+
+    await expect(
+      service().decide(promoter, "booking-1", { confirm: true, startTime: "20:00", endTime: "21:00" }),
+    ).rejects.toThrow(/all 10 slots/i);
+    expect(db.eventSlot.create).not.toHaveBeenCalled();
+    expect(db.artistBooking.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a set shorter than the minimum", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+
+    await expect(
+      service().decide(promoter, "booking-1", { confirm: true, startTime: "20:00", endTime: "20:15" }),
+    ).rejects.toThrow(/between 30 and 480 minutes/i);
+    expect(db.eventSlot.create).not.toHaveBeenCalled();
+  });
+
+  it("reads a past-midnight end as the next morning", async () => {
+    db.artistBooking.findUnique.mockResolvedValue(applyBooking());
+    db.artistBooking.update.mockResolvedValue({ id: "booking-1", status: "confirmed", slotId: "slot-new" });
+
+    await service().decide(promoter, "booking-1", {
+      confirm: true,
+      startTime: "23:00",
+      endTime: "01:00",
+    });
+
+    expect(db.eventSlot.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        startsAt: new Date("2099-03-13T23:00:00.000Z"),
+        endsAt: new Date("2099-03-14T01:00:00.000Z"),
+        label: "23:00–01:00",
+        fee: 1200,
+      }),
+    });
   });
 });

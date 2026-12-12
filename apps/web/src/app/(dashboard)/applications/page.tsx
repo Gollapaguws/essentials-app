@@ -12,6 +12,7 @@ import { Badge, bookingTone } from "@/components/console/Badge";
 import { EmptyState } from "@/components/console/EmptyState";
 import { useResource } from "@/hooks/useResource";
 import { DoorApplicationsPanel } from "@/components/DoorApplicationsPanel";
+import { PastGigPanel } from "@/components/PastGigPanel";
 
 interface ArtistNote {
   id: string;
@@ -30,7 +31,7 @@ interface ExtendableSlot {
 }
 
 interface Application {
-  id: string; slot?: string | null; status: string; appliedAt?: string;
+  id: string; slot?: string | null; slotId?: string | null; status: string; appliedAt?: string;
   startAt: string; endAt: string; performanceFee: number;
   /** Present on a decline: the reason the DJ was given. */
   declineReason?: string | null;
@@ -39,6 +40,9 @@ interface Application {
     id: string; title: string; date: string; budget: number; committed: number;
     /** Future slots this DJ can be added to by the promoter. */
     extendableSlots?: ExtendableSlot[];
+    /** Free (not confirmed-held) future slots, out of the night's plan. */
+    slotsTotal?: number;
+    slotsUnallocated?: number;
   };
   /** The promoter's own note from last time, or null. */
   note: ArtistNote | null;
@@ -72,20 +76,32 @@ export default function Applications() {
   // Reassignment choices and the booking currently being moved.
   const [moveChoices, setMoveChoices] = useState<Record<string, string>>({});
   const [moving, setMoving] = useState<string | null>(null);
+  // The set's time, written by the promoter when confirming an artist.
+  const [setTimes, setSetTimes] = useState<Record<string, { start: string; end: string }>>({});
   const [adminCancelling, setAdminCancelling] = useState<string | null>(null);
 
-  const decide = async (id: string, confirm: boolean) => {
+  const decide = async (a: Application, confirm: boolean) => {
     setError(null);
     try {
+      const time = setTimes[a.id];
       const decided = await api.post<{ status: string; declineReason?: string | null }>(
-        `/artists/applications/${id}/decide`,
-        { confirm, reason: reasons[id]?.trim() || undefined },
+        `/artists/applications/${a.id}/decide`,
+        {
+          confirm,
+          reason: reasons[a.id]?.trim() || undefined,
+          // Confirming writes the set time, or chooses an existing legacy slot.
+          slotId: confirm ? moveChoices[a.id] || undefined : undefined,
+          startTime: confirm && !moveChoices[a.id] ? time?.start || undefined : undefined,
+          endTime: confirm && !moveChoices[a.id] ? time?.end || undefined : undefined,
+        },
       );
       // Keep the row on screen with its new status while the list reloads.
-      setApps((prev) => (prev ?? []).map((a) => (a.id === id
-        ? { ...a, status: decided.status, declineReason: decided.declineReason ?? a.declineReason }
-        : a)));
-      setReasons((prev) => ({ ...prev, [id]: "" }));
+      setApps((prev) => (prev ?? []).map((row) => (row.id === a.id
+        ? { ...row, status: decided.status, declineReason: decided.declineReason ?? row.declineReason }
+        : row)));
+      setReasons((prev) => ({ ...prev, [a.id]: "" }));
+      setMoveChoices((prev) => ({ ...prev, [a.id]: "" }));
+      setSetTimes((prev) => ({ ...prev, [a.id]: { start: "", end: "" } }));
       appsSource.reload();
     } catch (err) { setError(errorMessage(err)); }
   };
@@ -179,7 +195,7 @@ export default function Applications() {
       <PageHeader
         eyebrow="Night ops / Booking desk"
         title="DJ APPLICATIONS"
-        description="Review the queue, protect the budget, and keep every confirmed slot covered."
+        description="Review the queue, write the set time as you confirm each artist, and protect the budget."
         actions={
           <>
             <Badge tone="warning">{pending} pending</Badge>
@@ -222,6 +238,11 @@ export default function Applications() {
                   </div>
                   <p className="mt-2 text-xs text-muted">
                     {a.event.title} · {new Date(a.event.date).toLocaleDateString()} · {a.artist.user.email}
+                    {typeof a.event.slotsUnallocated === "number" && typeof a.event.slotsTotal === "number" && (
+                      <span className="ml-2 rounded-md border border-line/70 bg-fg/[0.02] px-2 py-1 text-fg">
+                        {a.event.slotsUnallocated}/{a.event.slotsTotal} slots unallocated
+                      </span>
+                    )}
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
                     <span className="rounded-md border border-line/70 bg-fg/[0.02] px-2 py-1 text-fg">
@@ -297,10 +318,50 @@ export default function Applications() {
                 <div className="flex max-w-full flex-wrap items-start justify-end gap-2">
                   {a.status === "pending" && (
                     <>
+                      {!a.slotId && !a.slot && !moveChoices[a.id] && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="time"
+                            aria-label={`Set start for ${a.artist.stageName}`}
+                            value={setTimes[a.id]?.start ?? ""}
+                            onChange={(e) =>
+                              setSetTimes({
+                                ...setTimes,
+                                [a.id]: { start: e.target.value, end: setTimes[a.id]?.end ?? "" },
+                              })
+                            }
+                            className="console-input w-24 py-1.5 text-xs"
+                          />
+                          <input
+                            type="time"
+                            aria-label={`Set end for ${a.artist.stageName}`}
+                            value={setTimes[a.id]?.end ?? ""}
+                            onChange={(e) =>
+                              setSetTimes({
+                                ...setTimes,
+                                [a.id]: { start: setTimes[a.id]?.start ?? "", end: e.target.value },
+                              })
+                            }
+                            className="console-input w-24 py-1.5 text-xs"
+                          />
+                        </div>
+                      )}
                       <button
-                        onClick={() => decide(a.id, true)}
-                        disabled={overBudget}
-                        title={overBudget ? "This confirmation would put the night over its budget" : undefined}
+                        onClick={() => decide(a, true)}
+                        disabled={
+                          overBudget ||
+                          (!a.slotId &&
+                            !a.slot &&
+                            !moveChoices[a.id] &&
+                            !(setTimes[a.id]?.start && setTimes[a.id]?.end))
+                        }
+                        title={
+                          !a.slotId && !a.slot && !moveChoices[a.id] && !(setTimes[a.id]?.start && setTimes[a.id]?.end)
+                            ? "Set the start and end time first"
+                            : overBudget
+                              ? "This confirmation would put the night over its budget"
+                              : undefined
+                        }
                         className="console-btn console-btn-primary"
                       >
                         CONFIRM
@@ -313,7 +374,7 @@ export default function Applications() {
                         aria-label="Reason for declining this DJ"
                         className="console-input w-36 text-xs"
                       />
-                      <button onClick={() => decide(a.id, false)} className="console-btn console-btn-danger">
+                      <button onClick={() => decide(a, false)} className="console-btn console-btn-danger">
                         DECLINE
                       </button>
                     </>
@@ -324,24 +385,26 @@ export default function Applications() {
                       <select
                         value={moveChoices[a.id] ?? ""}
                         onChange={(e) => setMoveChoices({ ...moveChoices, [a.id]: e.target.value })}
-                        aria-label={`Move ${a.artist.stageName} to another slot`}
+                        aria-label={`${a.slotId ? "Move" : "Allocate a slot to"} ${a.artist.stageName}`}
                         className="console-input max-w-[13rem] py-1.5 text-xs"
                       >
-                        <option value="">Change slot…</option>
+                        <option value="">{a.slotId || a.slot ? "Change slot…" : "Choose a slot…"}</option>
                         {a.event.extendableSlots.map((slot) => (
                           <option key={slot.id} value={slot.id}>
                             {slot.label} · {slot.role ? `${slot.role} · ` : ""}R{slot.fee.toLocaleString()}
                           </option>
                         ))}
                       </select>
-                      <button
-                        onClick={() => move(a)}
-                        disabled={!moveChoices[a.id] || moving === a.id}
-                        className="console-btn console-btn-secondary"
-                        title="Move this booking to the chosen slot and use that slot's fee"
-                      >
-                        {moving === a.id ? "MOVING…" : "MOVE"}
-                      </button>
+                      {(a.slotId || a.slot) && (
+                        <button
+                          onClick={() => move(a)}
+                          disabled={!moveChoices[a.id] || moving === a.id}
+                          className="console-btn console-btn-secondary"
+                          title="Move this booking to the chosen slot and use that slot's fee"
+                        >
+                          {moving === a.id ? "MOVING…" : "MOVE"}
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -409,6 +472,8 @@ export default function Applications() {
           />
         )}
       </Panel>
+
+      {isAdmin && <PastGigPanel />}
 
       <DoorApplicationsPanel />
     </ConsolePage>

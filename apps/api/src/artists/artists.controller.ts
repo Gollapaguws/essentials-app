@@ -38,11 +38,8 @@ export class StandardTravelRateDto {
 }
 
 class ApplyDto {
-  /** Preferred: the promoter-defined slot, with its own time and fee. */
-  @IsOptional() @IsString() slotId?: string;
-  /** Legacy path for events planned before slots existed. */
-  @IsOptional() @IsString() eventId?: string;
-  @IsOptional() @IsString() slot?: "day" | "evening" | "late-night";
+  /** The event the artist wants to play; the promoter allocates the slot. */
+  @IsString() eventId!: string;
 }
 
 class NoteDto {
@@ -60,6 +57,11 @@ class DecideDto {
   @IsBoolean() confirm!: boolean;
   /** Optional on a decline: the DJ is told why. */
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
+  /** Confirming allocates this existing (legacy, timed) slot in one action. */
+  @IsOptional() @IsString() slotId?: string;
+  /** Confirming writes the set's time: "HH:MM" on the event date. */
+  @IsOptional() @IsString() startTime?: string;
+  @IsOptional() @IsString() endTime?: string;
 }
 
 class ExtendSlotDto {
@@ -70,6 +72,16 @@ class ExtendSlotDto {
 class MoveSlotDto {
   /** The open slot on the same event to move the booking to. */
   @IsString() slotId!: string;
+}
+
+class RecordPastGigDto {
+  @IsString() eventId!: string;
+  /** The slot the DJ actually played. It must already have ended. */
+  @IsString() slotId!: string;
+  /** The DJ's artist profile. */
+  @IsString() artistId!: string;
+  /** Defaults to the slot's fee; set it when the agreed fee differed. */
+  @IsOptional() @IsNumber() @Min(0) @Max(1_000_000) performanceFee?: number;
 }
 
 @Controller("artists")
@@ -231,7 +243,7 @@ export class ArtistsController {
     res.send(ics);
   }
 
-  /** Apply for a slot: day | evening | late-night. */
+  /** Apply for an event. The promoter allocates the time slot. */
   @Post("gig-calendar/apply")
   @HttpCode(200)
   @Auth("artist", "admin")
@@ -251,7 +263,7 @@ export class ArtistsController {
   @HttpCode(200)
   @Auth("promoter", "admin")
   decide(@CurrentUser() user: JwtUser, @Param("id") id: string, @Body() dto: DecideDto) {
-    return this.djBooking.decide(user, id, dto.confirm ?? false, dto.reason);
+    return this.djBooking.decide(user, id, dto);
   }
 
   /** Artist: cancel a pending application and remove it from the promoter's queue. */
@@ -284,6 +296,16 @@ export class ArtistsController {
   @Auth("promoter", "admin")
   move(@CurrentUser() user: JwtUser, @Param("id") id: string, @Body() dto: MoveSlotDto) {
     return this.djBooking.move(user, id, dto.slotId);
+  }
+
+  /**
+   * Admin: record a gig that was played but never booked — the correction path
+   * for an unregistered or unbooked DJ. Creates a completed, payable booking.
+   */
+  @Post("bookings/record-past")
+  @Auth("admin")
+  recordPastGig(@CurrentUser() user: JwtUser, @Body() dto: RecordPastGigDto) {
+    return this.djBooking.recordPastGig(user, dto);
   }
 
   /** Promoter/venue: the gig was played — the second confirmation that unlocks invoicing. */

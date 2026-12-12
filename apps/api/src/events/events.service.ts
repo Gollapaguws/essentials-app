@@ -7,7 +7,7 @@ import { ConfigService } from "@nestjs/config";
 import { LoyaltyService } from "../loyalty/loyalty.service";
 import { DjBookingService } from "../artists/dj-booking.service";
 import { VenuesService } from "../venues/venues.service";
-import { buildSlots, normalizePlan, SLOT_PHASES } from "./slots";
+import { buildSlots, DEFAULT_SLOT_COUNT, normalizePlan, SLOT_PHASES } from "./slots";
 import { canPlanNightArc, loadNightArc, normalizeNightArc, parseNightArc } from "./night-arc";
 import { pageArgs, parsePaging, type Paging } from "../common/paging";
 import {
@@ -34,9 +34,6 @@ export interface EventUpdateInput {
   budget?: number;
   doorEnabled?: boolean;
   doorFee?: number;
-  slotCount?: number;
-  slotMinutes?: number;
-  slotStart?: string;
 }
 
 /** Minutes after midnight → "HH:MM", matching the slot plan input. */
@@ -357,17 +354,18 @@ export class EventsService {
   async create(user: JwtUser, data: {
     venueId: string; title: string; description?: string; date: string | Date;
     lineup?: unknown; capacity: number; dressCode?: string; ticketUrl?: string; revenueSplitPromoterPct?: number;
-    djFeePerHour?: number; budget?: number; slotCount?: number; slotMinutes?: number; slotStart?: string;
+    djFeePerHour?: number; budget?: number;
     doorEnabled?: boolean; doorFee?: number;
   }) {
     const venue = await prisma.venue.findUnique({ where: { id: data.venueId } });
     if (!venue) throw new NotFoundException("Venue not found");
     if (data.capacity > venue.capacity) throw new BadRequestException(`Capacity exceeds venue max (${venue.capacity})`);
 
-    // Validate the promoter's slot plan before anything is written: a bad plan
-    // must not leave a half-created night behind.
-    const plan = normalizePlan(data);
-    const { djFeePerHour, budget, slotCount, slotMinutes, slotStart, doorEnabled, doorFee, ...eventData } = data;
+    // A night no longer carries a timed slot plan: it opens with ten empty slots
+    // and the promoter writes each set's time when confirming an artist.
+    const rate = Math.max(0, Math.trunc(Number(data.djFeePerHour ?? 0)));
+    const ceiling = Math.max(0, Math.trunc(Number(data.budget ?? 0)));
+    const { djFeePerHour, budget, doorEnabled, doorFee, ...eventData } = data;
     // A disabled door option never carries a fee: the money must not count
     // against the budget for a host nobody is booking.
     const wantsDoor = Boolean(doorEnabled);
@@ -389,14 +387,14 @@ export class EventsService {
         orgId: user.orgId ?? null,
         lineup: (data.lineup ?? []) as object,
         status: selfManaged ? EventStatus.approved : EventStatus.pending_venue_approval,
-        djFeePerHour: plan?.djFeePerHour ?? 0,
-        budget: plan?.budget ?? 0,
+        djFeePerHour: rate,
+        budget: ceiling,
         doorEnabled: wantsDoor,
         doorFee: doorCost,
-        slotCount: plan?.slotCount ?? null,
-        slotMinutes: plan?.slotMinutes ?? null,
-        slotStartMinute: plan?.slotStartMinute ?? null,
-        ...(plan ? { slots: { create: buildSlots(date, plan, await loadNightArc(user.sub)) } } : {}),
+        // Capacity only — the times are filled in as artists are confirmed.
+        slotCount: DEFAULT_SLOT_COUNT,
+        slotMinutes: null,
+        slotStartMinute: null,
       },
       include: { slots: { orderBy: { startsAt: "asc" } } },
     });
@@ -567,36 +565,24 @@ export class EventsService {
       throw new BadRequestException(`Capacity exceeds venue max (${venue.capacity})`);
     }
 
-    // Apply the slot plan first: its rules can refuse the edit, and nothing may
-    // be written before that answer is known. setSlots then owns the plan fields.
-    const planGiven =
-      input.slotCount !== undefined || input.slotMinutes !== undefined || input.slotStart !== undefined;
-    const hasPlan = event.slotCount != null && event.slotMinutes != null && event.slotStartMinute != null;
-    let planApplied = false;
-    if (planGiven || (hasPlan && (input.djFeePerHour !== undefined || input.budget !== undefined))) {
-      const plan = normalizePlan({
-        djFeePerHour: input.djFeePerHour ?? event.djFeePerHour,
-        budget: input.budget ?? event.budget,
-        slotCount: input.slotCount ?? event.slotCount,
-        slotMinutes: input.slotMinutes ?? event.slotMinutes,
-        slotStart: input.slotStart ?? (hasPlan ? minuteToHhmm(event.slotStartMinute!) : null),
-      });
-      const changed =
-        plan !== null &&
-        (plan.djFeePerHour !== event.djFeePerHour ||
-          plan.budget !== event.budget ||
-          plan.slotCount !== event.slotCount ||
-          plan.slotMinutes !== event.slotMinutes ||
-          plan.slotStartMinute !== event.slotStartMinute);
-      if (changed) {
-        await this.setSlots(user, eventId, {
-          djFeePerHour: plan.djFeePerHour,
-          budget: plan.budget,
-          slotCount: plan.slotCount,
-          slotMinutes: plan.slotMinutes,
-          slotStart: minuteToHhmm(plan.slotStartMinute),
-        });
-        planApplied = true;
+    // The budget is a ceiling, not a wish: it can never drop below money already
+    // promised to confirmed DJs and door hosts.
+    if (input.budget !== undefined && input.budget > 0) {
+      const [djCommitted, doorCommitted] = await Promise.all([
+        prisma.artistBooking.aggregate({
+          where: { eventId, status: { in: ["confirmed", "completed"] } },
+          _sum: { performanceFee: true },
+        }),
+        prisma.doorBooking.aggregate({
+          where: { eventId, status: { in: ["confirmed", "completed"] } },
+          _sum: { fee: true },
+        }),
+      ]);
+      const spent = (djCommitted._sum.performanceFee ?? 0) + (doorCommitted._sum.fee ?? 0);
+      if (input.budget < spent) {
+        throw new ConflictException(
+          `Budget can't go below the R${spent.toLocaleString()} already committed to confirmed DJs and door hosts. Raise it, or decline someone first.`,
+        );
       }
     }
 
@@ -628,8 +614,8 @@ export class EventsService {
     if (input.revenueSplitPromoterPct !== undefined) {
       data.revenueSplitPromoterPct = input.revenueSplitPromoterPct;
     }
-    if (!planApplied && input.djFeePerHour !== undefined) data.djFeePerHour = input.djFeePerHour;
-    if (!planApplied && input.budget !== undefined) data.budget = input.budget;
+    if (input.djFeePerHour !== undefined) data.djFeePerHour = input.djFeePerHour;
+    if (input.budget !== undefined) data.budget = input.budget;
     if (input.doorEnabled !== undefined) data.doorEnabled = input.doorEnabled;
     if (input.doorFee !== undefined) data.doorFee = input.doorFee;
     // A disabled door host never carries a fee that counts against the budget.
@@ -814,6 +800,7 @@ export class EventsService {
           where: { status: { in: ["confirmed", "completed"] } },
           select: { fee: true },
         },
+        slotCount: true,
         slots: {
           select: {
             id: true,
@@ -846,7 +833,9 @@ export class EventsService {
         // Null rather than zero: an unbudgeted night has no ceiling to be under.
         remaining: budgeted ? e.budget - committed : null,
         overBudget: budgeted && committed > e.budget,
-        slots: e.slots.length,
+        // A night now carries capacity, not a timed plan: slots only exist once
+        // a set has been allocated a time.
+        slots: e.slotCount ?? e.slots.length,
         confirmedSlots: e.slots.filter((s) => s.bookings.length > 0).length,
       };
     });

@@ -79,6 +79,12 @@ export function slotFee(djFeePerHour: number, slotMinutes: number) {
 export const SLOT_COUNT_RANGE = { min: 1, max: 12 } as const;
 export const SLOT_MINUTES_RANGE = { min: 30, max: 480 } as const;
 
+/**
+ * How many sets a night can hold. Times are not planned on the event: the
+ * promoter writes each set's time when confirming an artist.
+ */
+export const DEFAULT_SLOT_COUNT = 10;
+
 /** "HH:MM" (24-hour) → minutes after midnight. */
 export function parseSlotStart(value: string | undefined): number {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((value ?? "").trim());

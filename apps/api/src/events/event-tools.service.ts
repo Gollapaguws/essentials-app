@@ -2,9 +2,8 @@ import { Injectable, ForbiddenException, NotFoundException, ConflictException } 
 import { prisma, type Event } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import type { Response } from "express";
-import { buildSlots } from "./slots";
+import { DEFAULT_SLOT_COUNT } from "./slots";
 import { deleteEventCascade } from "./event-cascade";
-import { loadNightArc } from "./night-arc";
 import { canManageEvent, eventScope } from "../common/org-scope";
 
 /** Phase 4.5 promoter QoL: event cloning, guest-list export, capacity pacing. */
@@ -20,7 +19,7 @@ export class EventToolsService {
 
   /**
    * A weekly run from one night: N extra drafts at seven-day intervals, each
-   * carrying the same slot plan, venue and fee.
+   * carrying the same venue, fee and budget.
    */
   async repeat(user: JwtUser, eventId: string, weeks: number) {
     const event = await prisma.event.findUnique({ where: { id: eventId } });
@@ -38,19 +37,9 @@ export class EventToolsService {
   }
 
   private async createCopy(event: Event, date: Date) {
-    // The slot plan and the budget are the expensive part of planning a night, so
-    // a clone carries them instead of making the promoter retype the whole thing.
-    const plan =
-      event.slotCount && event.slotMinutes
-        ? {
-            djFeePerHour: event.djFeePerHour,
-            budget: event.budget,
-            slotCount: event.slotCount,
-            slotMinutes: event.slotMinutes,
-            slotStartMinute: event.slotStartMinute ?? 20 * 60,
-          }
-        : null;
-
+    // The fee and budget are the expensive part of planning a night, so a clone
+    // carries them. Times are not planned on the event: every copy opens with
+    // the default number of empty slots, filled at confirmation.
     const cloned = await prisma.event.create({
       data: {
         venueId: event.venueId,
@@ -71,12 +60,9 @@ export class EventToolsService {
         budget: event.budget,
         doorEnabled: event.doorEnabled,
         doorFee: event.doorFee,
-        slotCount: event.slotCount,
-        slotMinutes: event.slotMinutes,
-        slotStartMinute: event.slotStartMinute,
-        ...(plan
-          ? { slots: { create: buildSlots(date, plan, await loadNightArc(event.promoterId)) } }
-          : {}),
+        slotCount: DEFAULT_SLOT_COUNT,
+        slotMinutes: null,
+        slotStartMinute: null,
       },
     });
     if (await prisma.eventGroupChat.findUnique({ where: { eventId: cloned.id } }).then((c) => !c)) {
