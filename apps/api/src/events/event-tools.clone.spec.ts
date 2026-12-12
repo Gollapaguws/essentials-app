@@ -32,12 +32,16 @@ function event(over: Record<string, unknown> = {}) {
     ticketUrl: null,
     status: "approved",
     revenueSplitPromoterPct: 50,
+    venueFixedFee: 2500,
     genres: [],
     djFeePerHour: 495,
     budget: 1200,
     slotCount: 3,
     slotMinutes: 60,
     slotStartMinute: 1200,
+    ticketTiers: [],
+    expenses: [],
+    checklist: [],
     ...over,
   };
 }
@@ -86,6 +90,79 @@ describe("EventToolsService.clone", () => {
     await expect(new EventToolsService().repeat(promoter, "event-1", 0)).rejects.toThrow(/1 and 12/);
     await expect(new EventToolsService().repeat(promoter, "event-1", 13)).rejects.toThrow(/1 and 12/);
     expect(db.event.create).not.toHaveBeenCalled();
+  });
+
+  it("carries the ticket bands at their prices but with nothing sold", async () => {
+    db.event.findUnique.mockResolvedValue(
+      event({
+        ticketTiers: [
+          { name: "Early", price: 80, allocatedQty: 100, soldQty: 100, sortOrder: 0 },
+          { name: "Door", price: 120, allocatedQty: 200, soldQty: 140, sortOrder: 1 },
+        ],
+      }),
+    );
+
+    await new EventToolsService().clone(promoter, "event-1");
+
+    const data = db.event.create.mock.calls[0][0].data;
+    expect(data.ticketTiers.create).toEqual([
+      { name: "Early", price: 80, allocatedQty: 100, soldQty: 0, sortOrder: 0 },
+      { name: "Door", price: 120, allocatedQty: 200, soldQty: 0, sortOrder: 1 },
+    ]);
+  });
+
+  it("carries the itemised costs and checklist as still open", async () => {
+    db.event.findUnique.mockResolvedValue(
+      event({
+        expenses: [
+          { category: "Marketing & Ads", label: "Flyers", amount: 1200 },
+          { category: "Sound", label: "Extra sub", amount: 800 },
+        ],
+        checklist: [
+          { phase: "venue_and_tech", task: "Confirm sound check", sortOrder: 0 },
+          { phase: "night_of_execution", task: "Brief door staff", sortOrder: 0 },
+        ],
+      }),
+    );
+
+    await new EventToolsService().clone(promoter, "event-1");
+
+    const data = db.event.create.mock.calls[0][0].data;
+    expect(data.expenses.create).toEqual([
+      { category: "Marketing & Ads", label: "Flyers", amount: 1200, paid: false },
+      { category: "Sound", label: "Extra sub", amount: 800, paid: false },
+    ]);
+    expect(data.checklist.create).toEqual([
+      { phase: "venue_and_tech", task: "Confirm sound check", completed: false, sortOrder: 0 },
+      { phase: "night_of_execution", task: "Brief door staff", completed: false, sortOrder: 0 },
+    ]);
+  });
+
+  it("gives every night of a weekly run the same plan", async () => {
+    db.event.findUnique.mockResolvedValue(
+      event({
+        ticketTiers: [{ name: "Door", price: 120, allocatedQty: 200, soldQty: 140, sortOrder: 0 }],
+        checklist: [{ phase: "venue_and_tech", task: "Confirm sound check", sortOrder: 0 }],
+      }),
+    );
+
+    await new EventToolsService().repeat(promoter, "event-1", 3);
+
+    // The source is read once, not once per copy.
+    expect(db.event.findUnique).toHaveBeenCalledTimes(1);
+    for (const call of db.event.create.mock.calls) {
+      expect(call[0].data.ticketTiers.create).toHaveLength(1);
+      expect(call[0].data.checklist.create).toHaveLength(1);
+    }
+  });
+
+  it("leaves the copy without plan rows when the source has none", async () => {
+    await new EventToolsService().clone(promoter, "event-1");
+
+    const data = db.event.create.mock.calls[0][0].data;
+    expect(data.ticketTiers).toBeUndefined();
+    expect(data.expenses).toBeUndefined();
+    expect(data.checklist).toBeUndefined();
   });
 
   it("does not copy a legacy timed plan either", async () => {
