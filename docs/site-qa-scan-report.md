@@ -39,6 +39,11 @@ and `/api/auth/me` correctly returns 401.
 | Low | 7 |
 | **Total** | **15** |
 
+Two blockers moved after this snapshot: `SITE-001` no longer reproduces (the apex
+now serves the current build — see the status line in §3), and `SITE-002` is
+fixed in the source but not yet deployed. The counts above are the scan run as
+performed on 2026-12-12 and are left unchanged.
+
 **Top 5 issues**
 
 1. `SITE-001` (Blocker) — `essentialsedm.com` runs the legacy app; every route
@@ -137,11 +142,18 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   `/events`, `/login`, `/register`, `/privacy`, `/whats-new` and `/partner` are
   public routes (`apps/site/src/App.jsx`).
 - **Likely source:** deployment/hosting configuration, not application source.
-  The apex is still pointed at the Base44 app; the current build is only
-  deployed to `/var/www/essentialsedm/` behind the sonus vhost.
+  The apex is still pointed at the Base44 app;   the current build is only deployed to `/var/www/essentialsedm/` behind
+  the sonus vhost.
 - **Suggested fix:** point `essentialsedm.com` at the same nginx vhost/build as
   sonus (or deploy `apps/site/dist/` there), then re-run this scan. This is a
   larger deployment change, not a code edit.
+- **Status (2026-12-12, after the scan):** no longer reproduces. The apex now
+  resolves to the nginx host (`72.62.211.31`, same as sonus) and serves the same
+  bundle as sonus (`assets/index-Brw5DLXX.js`, previously the legacy
+  `index-CEoLeis2.js`). `/events` returns `200` with no "Page Not Found" shell,
+  and `www.essentialsedm.com` answers `301 → https://essentialsedm.com/`. Checked
+  by hand with `curl`, not by a second scan — re-run the scanner to close it
+  with evidence.
 
 ### SITE-002 — `/whats-new` is gated behind login on the sonus site
 
@@ -164,6 +176,11 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   render the changelog for everyone (or split the members-only section out).
   If the page is intentionally members-only, remove it from public navigation
   and the sitemap, and treat the redirect as intended.
+- **Status (2026-12-12):** fixed in the source — `WhatsNew.jsx` no longer calls
+  `useAuth()`, so a signed-out visitor gets the changelog instead of a bounce to
+  `/login`, and the `WHAT'S NEW` nav entry is no longer marked members-only. The
+  fix is not deployed at the time of writing; re-scan after the next site deploy
+  to move this finding to closed.
 
 ### SITE-003 — Apex pages have no canonical, `og:url` or Twitter card
 

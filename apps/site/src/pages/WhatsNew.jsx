@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
-import { useAuth } from "@/lib/AuthContext";
 import { API_BASE } from "@/lib/apiBase";
 import { setPageMeta } from "@/lib/share";
 
@@ -96,8 +95,6 @@ function Notes() {
 }
 
 export default function WhatsNew() {
-  const { isAuthenticated, isLoadingAuth, authChecked, role } = useAuth();
-
   useEffect(() => {
     setPageMeta({
       title: "What's new",
@@ -107,42 +104,8 @@ export default function WhatsNew() {
     });
   }, []);
 
-  if (isLoadingAuth || !authChecked) {
-    return (
-      <div className="noir" style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
-        <span className="noir-micro">CHECKING SESSION</span>
-      </div>
-    );
-  }
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
-
-  // Members only. A guest account gets a straight answer instead of a bounce.
-  if (!role || role === "guest") {
-    return (
-      <Shell>
-        <div className="noir-sec-head">
-          <span className="noir-micro">MEMBERS ONLY</span>
-          <h1 className="noir-h2">THIS DOOR IS FOR MEMBERS</h1>
-        </div>
-        <p className="noir-note" style={{ maxWidth: 620 }}>
-          What&apos;s new is where we post what has changed for DJs, promoters and venue managers.
-          Your account is still a guest one, so the notes are not open to you yet — ask us to
-          switch it over and they appear at your next sign-in.
-        </p>
-        <p className="noir-note">
-          <Link to="/events" className="noir-quiet-link">
-            See the lineup
-          </Link>{" "}
-          or{" "}
-          <Link to="/login" className="noir-quiet-link">
-            sign in with another account
-          </Link>
-          .
-        </p>
-      </Shell>
-    );
-  }
-
+  // Public. The changelog endpoint serves these notes without a session, and a
+  // signed-out visitor who followed the nav reached /login instead of the page.
   return (
     <Shell>
       <div className="noir-sec-head">
@@ -154,6 +117,7 @@ export default function WhatsNew() {
         Straight from the release notes: every change that has landed, newest first. This page
         builds itself, so what you read here is what shipped.
       </p>
+
 
       <Notes />
     </Shell>
