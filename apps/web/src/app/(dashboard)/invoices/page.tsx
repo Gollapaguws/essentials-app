@@ -25,6 +25,8 @@ interface ReceivedInvoice {
   total: number;
   from: string;
   fromEmail: string;
+  /** The promoter the night belongs to: the default recipient for its invoices. */
+  promoterEmail: string | null;
   payerEmail: string | null;
   venue: string | null;
   eventTitle: string | null;
@@ -107,7 +109,7 @@ export default function Invoices() {
       <PageHeader
         eyebrow="Night ops / Money"
         title="INVOICES"
-        description="One statement per event listing the DJ and door invoices for that night. Check the lines, email a statement to yourself or your bookkeeping, or print it for the file."
+        description="One statement per event listing the DJ and door invoices for that night. Check the lines, email a statement to the promoter or your bookkeeping, or print it for the file."
         actions={<Badge tone="info">{invoices.length} invoices · {statements.length} statements</Badge>}
       />
 
@@ -128,7 +130,7 @@ export default function Invoices() {
         <StatementBlock
           key={statement.key}
           statement={statement}
-          email={me?.user.email ?? ""}
+          email={statement.invoices[0]?.promoterEmail ?? me?.user.email ?? ""}
           onChanged={reload}
         />
       ))}
@@ -186,7 +188,7 @@ function StatementBlock({
 
   const openEmail = (inv: ReceivedInvoice) => {
     setEmailFor(inv.id);
-    setEmailTo(inv.payerEmail ?? "");
+    setEmailTo(inv.promoterEmail ?? inv.payerEmail ?? "");
     setRowError(inv.id, null);
   };
 
@@ -339,7 +341,7 @@ function StatementBlock({
             >
               CANCEL
             </button>
-            <span className="text-xs text-muted">Defaults to your own address.</span>
+            <span className="text-xs text-muted">Defaults to the promoter.</span>
             {statementError && <span className="text-xs text-alert">{statementError}</span>}
           </form>
         )}
@@ -504,7 +506,7 @@ function InvoiceRows({
                 required
                 value={emailTo}
                 onChange={(event) => onEmailTo(event.target.value)}
-                placeholder="venue@example.com"
+                placeholder="promoter@example.com"
                 className="min-w-[240px] rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg"
               />
               <button
@@ -521,9 +523,9 @@ function InvoiceRows({
               >
                 CANCEL
               </button>
-              {!invoice.payerEmail && (
+              {!invoice.promoterEmail && (
                 <span className="text-xs text-muted">
-                  This venue has no manager email — type one.
+                  No promoter email on this night — type one.
                 </span>
               )}
             </form>

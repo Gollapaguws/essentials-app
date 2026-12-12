@@ -59,6 +59,13 @@ const links: NavLink[] = [
     roles: ["promoter", "admin"],
   },
   {
+    href: "/pnl",
+    label: "Night P&L",
+    group: "NIGHT OPS",
+    hint: "What the door took, the venue's split, ticket bands, expenses and the net profit per night.",
+    roles: ["promoter", "admin"],
+  },
+  {
     href: "/invoices",
     label: "Invoices",
     group: "NIGHT OPS",
@@ -161,6 +168,13 @@ const links: NavLink[] = [
     label: "Front Page",
     group: "PLATFORM",
     hint: "Edit the public front page: lineup, broadcasts and site copy.",
+    roles: ["admin"],
+  },
+  {
+    href: "/files",
+    label: "Files",
+    group: "PLATFORM",
+    hint: "Upload files to the server, copy a download link, and delete what is no longer needed.",
     roles: ["admin"],
   },
   {

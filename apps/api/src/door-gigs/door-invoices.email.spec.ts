@@ -8,11 +8,15 @@ import type { AccountMailService } from "../account-mail/account-mail.service";
 import type { JwtUser } from "../common/roles.guard";
 
 jest.mock("@essentials/db", () => ({
-  prisma: { doorInvoice: { findUnique: jest.fn(), update: jest.fn() } },
+  prisma: {
+    doorInvoice: { findUnique: jest.fn(), update: jest.fn() },
+    membership: { findFirst: jest.fn() },
+  },
 }));
 
 const db = prisma as unknown as {
   doorInvoice: { findUnique: jest.Mock; update: jest.Mock };
+  membership: { findFirst: jest.Mock };
 };
 const sendMessage = jest.fn();
 const deliver = jest.fn();
@@ -48,6 +52,7 @@ function invoice(over: Record<string, unknown> = {}) {
         title: "Late Shift",
         date: new Date("2027-04-01T20:00:00.000Z"),
         promoterId: "promoter-1",
+        promoter: { email: "promoter@example.com", role: "promoter" },
       },
     },
     ...over,
@@ -57,6 +62,7 @@ function invoice(over: Record<string, unknown> = {}) {
 beforeEach(() => {
   db.doorInvoice.findUnique.mockReset().mockResolvedValue(invoice());
   db.doorInvoice.update.mockReset().mockResolvedValue({});
+  db.membership.findFirst.mockReset().mockResolvedValue(null);
   sendMessage.mockReset().mockResolvedValue(true);
   deliver.mockReset().mockResolvedValue({ delivered: 0, channels: { inapp: 1, telegram: 0 } });
 });
@@ -118,10 +124,10 @@ describe("DoorGigsService.emailInvoice", () => {
   it("sends the door invoice to the venue manager by default", async () => {
     const result = await service().emailInvoice(promoter, "door-inv-1");
 
-    expect(result).toEqual({ sent: true, to: "venue@example.com" });
+    expect(result).toEqual({ sent: true, to: "promoter@example.com" });
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: "venue@example.com",
+        to: "promoter@example.com",
         subject: expect.stringContaining("ESS-D-2027-DEF456"),
         text: expect.stringContaining("Door invoice"),
       }),

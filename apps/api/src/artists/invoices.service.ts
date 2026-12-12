@@ -62,6 +62,8 @@ export interface ReceivedInvoiceRow {
   total: number;
   from: string;
   fromEmail: string;
+  /** The promoter running the night: the default recipient for invoices and statements. */
+  promoterEmail: string | null;
   payerEmail: string | null;
   venue: string | null;
   eventTitle: string | null;
@@ -194,7 +196,14 @@ export class InvoicesService {
           booking: {
             select: {
               startAt: true,
-              event: { select: { id: true, title: true, date: true } },
+              event: {
+                select: {
+                  id: true,
+                  title: true,
+                  date: true,
+                  promoter: { select: { email: true, role: true } },
+                },
+              },
             },
           },
         },
@@ -206,11 +215,27 @@ export class InvoicesService {
           items: { select: { label: true, amount: true } },
           profile: { select: { user: { select: { name: true, email: true } } } },
           venue: { select: { name: true, manager: { select: { email: true } } } },
-          booking: { select: { event: { select: { id: true, title: true, date: true } } } },
+          booking: {
+            select: {
+              event: {
+                select: {
+                  id: true,
+                  title: true,
+                  date: true,
+                  promoter: { select: { email: true, role: true } },
+                },
+              },
+            },
+          },
         },
         orderBy: { id: "desc" },
       }),
     ]);
+
+    // Nights an admin created carry the admin as promoter, so the workspace's own
+    // promoter is the address the invoices and statements belong to.
+    const orgIds = [...new Set([...dj, ...door].map((row) => row.orgId).filter((id): id is string => Boolean(id)))];
+    const workspacePromoters = await this.workspacePromoters(orgIds);
 
     const rows = [
       ...dj.map((invoice) => ({
@@ -222,6 +247,7 @@ export class InvoicesService {
         total: invoice.total,
         from: invoice.artist.stageName,
         fromEmail: invoice.artist.user.email,
+        promoterEmail: this.defaultPromoter(invoice.booking?.event.promoter, invoice.orgId, workspacePromoters),
         payerEmail: invoice.venue?.manager?.email ?? null,
         venue: invoice.venue?.name ?? null,
         eventTitle: invoice.booking?.event.title ?? null,
@@ -238,6 +264,7 @@ export class InvoicesService {
         total: invoice.total,
         from: invoice.profile.user.name ?? invoice.profile.user.email,
         fromEmail: invoice.profile.user.email,
+        promoterEmail: this.defaultPromoter(invoice.booking.event.promoter, invoice.orgId, workspacePromoters),
         payerEmail: invoice.venue?.manager?.email ?? null,
         venue: invoice.venue?.name ?? null,
         eventTitle: invoice.booking.event.title,
@@ -250,6 +277,35 @@ export class InvoicesService {
     // One statement in date order, newest night first; the two invoice tables
     // share no ids, so the kind is part of the identity the page uses.
     return rows.sort((a, b) => (b.sortAt ?? "").localeCompare(a.sortAt ?? ""));
+  }
+
+  /** First promoter member per workspace, oldest membership first. */
+  private async workspacePromoters(orgIds: string[]) {
+    const byOrg = new Map<string, string>();
+    if (!orgIds.length) return byOrg;
+    const members = await prisma.membership.findMany({
+      where: { orgId: { in: orgIds }, role: "promoter" },
+      select: { orgId: true, user: { select: { email: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    for (const member of members) {
+      if (member.user.email && !byOrg.has(member.orgId)) byOrg.set(member.orgId, member.user.email);
+    }
+    return byOrg;
+  }
+
+  /**
+   * The promoter a night's money belongs to. An admin who creates a night is
+   * recorded as its promoter, so fall back to the workspace's promoter member
+   * rather than sending that workspace's invoices to the admin.
+   */
+  private defaultPromoter(
+    eventPromoter: { email: string; role: string } | null | undefined,
+    orgId: string | null,
+    workspacePromoters: Map<string, string>,
+  ) {
+    if (eventPromoter?.role === "promoter" && eventPromoter.email) return eventPromoter.email;
+    return (orgId ? workspacePromoters.get(orgId) : undefined) ?? eventPromoter?.email ?? null;
   }
 
   /**
@@ -319,7 +375,9 @@ export class InvoicesService {
   /** Email one event's statement (defaults to the promoter's own address). */
   async emailStatement(user: JwtUser, to?: string, eventId?: string) {
     const rows = this.forStatement(await this.received(user), eventId);
-    const recipient = to?.trim() || user.email;
+    // A statement is the promoter's, so it goes to the promoter unless another address is typed.
+    const owner = (eventId ? rows[0]?.promoterEmail : null) || user.email;
+    const recipient = to?.trim() || owner;
     if (!recipient) throw new BadRequestException("Enter the address to send the statement to.");
     const invoiced = rows.reduce((sum, row) => sum + row.total, 0);
     const paid = rows
@@ -334,8 +392,8 @@ export class InvoicesService {
     const sent = await this.mail.sendMessage({
       to: recipient,
       subject,
-      text: this.statementText(rows, user.email, eventId),
-      html: this.statementHtml(rows, user.email, true, eventId),
+      text: this.statementText(rows, owner, eventId),
+      html: this.statementHtml(rows, owner, true, eventId),
     });
     if (!sent) {
       throw new ServiceUnavailableException(
@@ -525,7 +583,7 @@ ${context}
     return { ok: true, status: "paid" };
   }
 
-  /** Email one invoice on to the venue manager (or any address the promoter types). */
+  /** Email one invoice, to the promoter by default or any address the promoter types. */
   async email(user: JwtUser, invoiceId: string, to?: string) {
     const invoice = await prisma.invoice.findUnique({
       where: { id: invoiceId },
@@ -544,7 +602,16 @@ ${context}
         },
         venue: { select: { name: true, manager: { select: { email: true } } } },
         booking: {
-          select: { event: { select: { title: true, date: true, promoterId: true } } },
+          select: {
+            event: {
+              select: {
+                title: true,
+                date: true,
+                promoterId: true,
+                promoter: { select: { email: true, role: true } },
+              },
+            },
+          },
         },
       },
     });
@@ -553,10 +620,16 @@ ${context}
       throw new ForbiddenException("Not your event");
     }
 
-    const recipient = to?.trim() || invoice.venue?.manager?.email || "";
+    // Defaults to the promoter the night's money belongs to; any other address can be typed.
+    const promoterEmail = this.defaultPromoter(
+      invoice.booking?.event.promoter,
+      invoice.orgId,
+      await this.workspacePromoters(invoice.orgId ? [invoice.orgId] : []),
+    );
+    const recipient = to?.trim() || promoterEmail || invoice.venue?.manager?.email || "";
     if (!recipient) {
       throw new BadRequestException(
-        "This venue has no manager email — enter the address to send the invoice to.",
+        "No promoter email on this night — enter the address to send the invoice to.",
       );
     }
 

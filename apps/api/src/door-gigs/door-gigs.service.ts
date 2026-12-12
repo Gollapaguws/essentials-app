@@ -971,7 +971,26 @@ export class DoorGigsService {
     return { ok: true, status: "paid" };
   }
 
-  /** Email one door invoice on to the venue manager (or any address the promoter types). */
+  /**
+   * The promoter a door invoice belongs to. An admin who created the night is
+   * recorded as its promoter, so the workspace's promoter member is the address
+   * these invoices default to.
+   */
+  private async defaultPromoter(
+    eventPromoter: { email: string; role: string } | null | undefined,
+    orgId: string | null,
+  ) {
+    if (eventPromoter?.role === "promoter" && eventPromoter.email) return eventPromoter.email;
+    if (!orgId) return eventPromoter?.email ?? null;
+    const member = await prisma.membership.findFirst({
+      where: { orgId, role: "promoter" },
+      select: { user: { select: { email: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return member?.user.email ?? eventPromoter?.email ?? null;
+  }
+
+  /** Email one door invoice, to the promoter by default or any address the promoter types. */
   async emailInvoice(user: JwtUser, invoiceId: string, to?: string) {
     const invoice = await prisma.doorInvoice.findUnique({
       where: { id: invoiceId },
@@ -989,7 +1008,16 @@ export class DoorGigsService {
         },
         venue: { select: { name: true, manager: { select: { email: true } } } },
         booking: {
-          select: { event: { select: { title: true, date: true, promoterId: true } } },
+          select: {
+            event: {
+              select: {
+                title: true,
+                date: true,
+                promoterId: true,
+                promoter: { select: { email: true, role: true } },
+              },
+            },
+          },
         },
       },
     });
@@ -999,10 +1027,11 @@ export class DoorGigsService {
     }
 
     const fromName = invoice.profile.user.name ?? invoice.profile.user.email;
-    const recipient = to?.trim() || invoice.venue?.manager?.email || "";
+    const promoterEmail = await this.defaultPromoter(invoice.booking.event.promoter, invoice.orgId);
+    const recipient = to?.trim() || promoterEmail || invoice.venue?.manager?.email || "";
     if (!recipient) {
       throw new BadRequestException(
-        "This venue has no manager email — enter the address to send the invoice to.",
+        "No promoter email on this night — enter the address to send the invoice to.",
       );
     }
 
