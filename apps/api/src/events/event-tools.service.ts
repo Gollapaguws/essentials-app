@@ -1,17 +1,27 @@
 import { Injectable, ForbiddenException, NotFoundException, ConflictException } from "@nestjs/common";
-import { prisma, type Event } from "@essentials/db";
+import { prisma, type Event, type TicketTier, type ExpenseItem, type ChecklistItem } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import type { Response } from "express";
 import { DEFAULT_SLOT_COUNT } from "./slots";
 import { deleteEventCascade } from "./event-cascade";
 import { canManageEvent, eventScope } from "../common/org-scope";
 
+/**
+ * A night plus the plan rows a copy inherits. Ticket bands keep their prices and
+ * allocation but start unsold, and costs/checklist tasks start unpaid and open,
+ * because a new night has not sold, spent or ticked anything off yet.
+ */
+type CopySource = Event & {
+  ticketTiers: Pick<TicketTier, "name" | "price" | "allocatedQty" | "sortOrder">[];
+  expenses: Pick<ExpenseItem, "category" | "label" | "amount">[];
+  checklist: Pick<ChecklistItem, "phase" | "task" | "sortOrder">[];
+};
 /** Phase 4.5 promoter QoL: event cloning, guest-list export, capacity pacing. */
 @Injectable()
 export class EventToolsService {
   /** Clone an event (+7 days, draft status) for the owning promoter. */
   async clone(user: JwtUser, eventId: string) {
-    const event = await prisma.event.findUnique({ where: { id: eventId } });
+    const event = await this.loadCopySource(eventId);
     if (!event) throw new NotFoundException("Event not found");
     if (!this.canEdit(event, user)) throw new ForbiddenException();
     return this.createCopy(event, new Date(event.date.getTime() + 7 * 86_400_000));
@@ -22,7 +32,7 @@ export class EventToolsService {
    * carrying the same venue, fee and budget.
    */
   async repeat(user: JwtUser, eventId: string, weeks: number) {
-    const event = await prisma.event.findUnique({ where: { id: eventId } });
+    const event = await this.loadCopySource(eventId);
     if (!event) throw new NotFoundException("Event not found");
     if (!this.canEdit(event, user)) throw new ForbiddenException();
     if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) {
@@ -36,7 +46,19 @@ export class EventToolsService {
     return { created: created.length, events: created };
   }
 
-  private async createCopy(event: Event, date: Date) {
+  /** The night and its plan rows, read once so a weekly run does not re-query per copy. */
+  private loadCopySource(eventId: string) {
+    return prisma.event.findUnique({
+      where: { id: eventId },
+      include: {
+        ticketTiers: { orderBy: { sortOrder: "asc" } },
+        expenses: { orderBy: { createdAt: "asc" } },
+        checklist: { orderBy: [{ phase: "asc" }, { sortOrder: "asc" }] },
+      },
+    }) as Promise<CopySource | null>;
+  }
+
+  private async createCopy(event: CopySource, date: Date) {
     // The fee and budget are the expensive part of planning a night, so a clone
     // carries them. Times are not planned on the event: every copy opens with
     // the default number of empty slots, filled at confirmation.
@@ -55,6 +77,7 @@ export class EventToolsService {
         ticketUrl: event.ticketUrl,
         status: "draft",
         revenueSplitPromoterPct: event.revenueSplitPromoterPct,
+        venueFixedFee: event.venueFixedFee,
         genres: event.genres,
         djFeePerHour: event.djFeePerHour,
         budget: event.budget,
@@ -63,6 +86,44 @@ export class EventToolsService {
         slotCount: DEFAULT_SLOT_COUNT,
         slotMinutes: null,
         slotStartMinute: null,
+        // The plan travels, the progress does not.
+        ...(event.ticketTiers.length
+          ? {
+              ticketTiers: {
+                create: event.ticketTiers.map((t) => ({
+                  name: t.name,
+                  price: t.price,
+                  allocatedQty: t.allocatedQty,
+                  soldQty: 0,
+                  sortOrder: t.sortOrder,
+                })),
+              },
+            }
+          : {}),
+        ...(event.expenses.length
+          ? {
+              expenses: {
+                create: event.expenses.map((e) => ({
+                  category: e.category,
+                  label: e.label,
+                  amount: e.amount,
+                  paid: false,
+                })),
+              },
+            }
+          : {}),
+        ...(event.checklist.length
+          ? {
+              checklist: {
+                create: event.checklist.map((c) => ({
+                  phase: c.phase,
+                  task: c.task,
+                  completed: false,
+                  sortOrder: c.sortOrder,
+                })),
+              },
+            }
+          : {}),
       },
     });
     if (await prisma.eventGroupChat.findUnique({ where: { eventId: cloned.id } }).then((c) => !c)) {
