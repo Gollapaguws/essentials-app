@@ -213,13 +213,22 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   `setPageMeta` derive the room from `window.location.host` (or pass
   `origin`/`brand` on every shared route) before treating P4 as fixed. Larger
   than a copy change.
-- **Status (2026-12-12):** fixed in `apps/site/src/lib/share.js`.
-  `setPageMeta` now derives `origin` from `window.location.origin` and picks the
-  brand and default title/description from the requested room
-  (`isEssentialsRoom()`), with explicit `origin`/`brand` still winning. A shared
-  route opened on the apex therefore emits `https://essentialsedm.com/...` as
-  its canonical and `og:url` instead of the label's URL. Deployed with the next
-  site build; re-run P4 on both hosts to close with evidence.
+- **Status (2026-12-12):** closed. `apps/site/src/lib/share.js` now derives
+  `origin` from `window.location.origin` and picks the brand and default
+  title/description from the requested room (`isEssentialsRoom()`), with
+  explicit `origin`/`brand` still winning, so a shared route on the apex no
+  longer claims the label's URL. P4 re-run on both hosts (`--routes all
+  --viewports all --only P4`):
+  - `essentialsedm.com` — 33 pass / 12 fail, 0 blocker/high. Every route now
+    carries a canonical with `canonical_host_matches: true`, e.g.
+    `/events` → `https://essentialsedm.com/events`, `og:url` and `og:image` on
+    the apex origin, and `twitter:card: summary_large_image`.
+  - `sonus.essentialsedm.com` — 30 pass / 15 fail, 0 blocker/high, unchanged
+    host-correct metadata.
+
+  The remaining P4 failures are metadata *lengths* (SITE-008) and
+  `/auth/callback` publishing no route metadata (SITE-009); neither is a
+  canonical or social-URL gap.
 
 ### SITE-004 — Apex security headers: no CSP, no Permissions-Policy, HSTS without subdomains
 
