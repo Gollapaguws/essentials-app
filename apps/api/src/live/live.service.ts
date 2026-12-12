@@ -37,6 +37,8 @@ export class LiveService implements OnModuleDestroy {
   private sourceUrl: string | null = null;
   private broadcaster: LiveBroadcaster | null = null;
   private readonly simulcastTimer: NodeJS.Timeout;
+  /** Listeners told when the ingest engine dies on its own (not on stop). */
+  private readonly ingestDownHandlers = new Set<(reason: string) => void>();
 
   constructor(simulcast: SimulcastService) {
     this.simulcast = simulcast;
@@ -91,6 +93,7 @@ export class LiveService implements OnModuleDestroy {
     proc.on("error", (e) => {
       this.ingestDead = true;
       this.logger.error(`ingest ffmpeg: ${e.message}`);
+      if (this.ingestProc === proc) this.emitIngestDown(`Broadcast engine failed: ${e.message}`);
     });
     proc.on("exit", (code) => {
       this.ingestDead = true;
@@ -99,6 +102,10 @@ export class LiveService implements OnModuleDestroy {
       if (this.ingestProc === proc) {
         this.ingestProc = null;
         this.broadcaster = null;
+        // Stopping on purpose clears ingestProc first, so reaching here means
+        // the encoder died mid-broadcast: the browser must be told to reconnect
+        // instead of pushing frames into a pipe nobody reads.
+        this.emitIngestDown(`Broadcast engine stopped (${code})`);
       }
       this.logger.log(`ingest ffmpeg exited: ${code}${errTail ? " — " + errTail : ""}`);
     });
@@ -108,14 +115,77 @@ export class LiveService implements OnModuleDestroy {
     return true;
   }
 
-  /** Whether a studio encoder is publishing into MediaMTX right now. */
+  /**
+   * Whether a studio encoder (Meld/OBS) is publishing into MediaMTX right now.
+   *
+   * Two signals are combined because either one alone has a failure mode:
+   * - the playlist file's mtime says nothing when MediaMTX runs somewhere the
+   *   API cannot stat (a container), and
+   * - the HTTP playlist is what the player actually sees, so a closed
+   *   (#EXT-X-ENDLIST) or missing one means the feed is already over.
+   * `studioSeenAt` holds the state for a few seconds so a reconnect, which
+   * briefly removes the playlist, does not flap the public player and the
+   * simulcast pushes off and on.
+   */
+  private studioSeenAt = 0;
+  private studioCheckedAt = 0;
+  private studioProbe: Promise<void> | null = null;
+
   private studioLive(): boolean {
-    // studio (Meld/OBS) broadcast = live.m3u8 freshly written by mediamtx runOnReady
+    void this.refreshStudio();
+    return this.studioSeenAt > 0 && Date.now() - this.studioSeenAt < 15_000;
+  }
+
+  /** Refresh the studio signal at most once every 3s, never concurrently. */
+  private refreshStudio(): Promise<void> {
+    if (this.studioProbe) return this.studioProbe;
+    if (Date.now() - this.studioCheckedAt < 3_000) return Promise.resolve();
+    this.studioCheckedAt = Date.now();
+    this.studioProbe = this.checkStudio().finally(() => { this.studioProbe = null; });
+    return this.studioProbe;
+  }
+
+  private async checkStudio(): Promise<void> {
+    // The HTTP playlist is authoritative because it is what viewers play: it
+    // reports #EXT-X-ENDLIST the moment the encoder stops, while the file on
+    // disk still has a fresh mtime. The local file is only the fallback when
+    // the request itself could not be made.
+    const online = await this.playlistOnline();
+    const live = online === null ? this.playlistFresh() : online;
+    if (live) this.studioSeenAt = Date.now();
+  }
+
+  /** MediaMTX's on-disk playlist is the cheapest signal when it is visible. */
+  private playlistFresh(): boolean {
     try {
       const m = statSync(`${HLS_DIR}/live.m3u8`);
       return Date.now() - m.mtimeMs < 30_000;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Ask for the same playlist the player requests. An encoder that just
+   * reconnected leaves the old playlist in place with #EXT-X-ENDLIST until the
+   * next segment lands; treating that as live kept the player pointed at a
+   * finished VOD and showed no error.
+   */
+  private async playlistOnline(): Promise<boolean | null> {
+    const site = (process.env.SITE_URL ?? "https://sonus.essentialsedm.com").replace(/\/$/, "");
+    try {
+      const res = await fetch(`${site}/hls/live.m3u8`, {
+        signal: AbortSignal.timeout(2_500),
+        headers: { "Cache-Control": "no-cache" },
+      });
+      // The site answered, so its verdict is final: a 404 is no studio feed.
+      if (!res.ok) return false;
+      const body = await res.text();
+      return body.includes("#EXTM3U") && !body.includes("#EXT-X-ENDLIST");
+    } catch {
+      // Could not ask (DNS, timeout, API started before nginx): fall back to
+      // the local file rather than declaring the encoder offline.
+      return null;
     }
   }
 
@@ -129,7 +199,9 @@ export class LiveService implements OnModuleDestroy {
       return [`rtsp://127.0.0.1:8554/${RTSP_PATH}`];
     }
     if (!this.studioLive()) return [];
-    const key = process.env.MELD_STREAM_KEY;
+    // Meld may carry a leading slash or an app prefix in the key field, and
+    // MediaMTX exposes either form; normalise and probe both.
+    const key = (process.env.MELD_STREAM_KEY ?? "").trim().replace(/^\/+/, "");
     if (!key) return [];
     return [`rtsp://127.0.0.1:8554/app/${key}`, `rtsp://127.0.0.1:8554/${key}`];
   }
@@ -169,6 +241,22 @@ export class LiveService implements OnModuleDestroy {
       this.ingestProc = null;
       this.simulcast?.stopAll();
       this.logger.log("ingest ffmpeg stopped");
+    }
+  }
+
+  /**
+   * Subscribe to unexpected ingest exits. Returns an unsubscribe function.
+   * The gateway uses this to close the broadcaster's socket with a reason, so
+   * the browser stops recording instead of staying stuck on a dead feed.
+   */
+  onIngestDown(handler: (reason: string) => void): () => void {
+    this.ingestDownHandlers.add(handler);
+    return () => { this.ingestDownHandlers.delete(handler); };
+  }
+
+  private emitIngestDown(reason: string) {
+    for (const handler of this.ingestDownHandlers) {
+      try { handler(reason); } catch { /* a subscriber must not break the engine */ }
     }
   }
 
@@ -251,9 +339,11 @@ export class LiveService implements OnModuleDestroy {
       // redirect and keeps every request on the site origin.
       hls: live
         ? `https://sonus.essentialsedm.com/live-hls/${RTSP_PATH}/index.m3u8?cookieCheck=1`
-        : this.sourceUrl
-          ? "https://sonus.essentialsedm.com/hls/stream.m3u8"
-          : null,
+        : studioLive
+          ? "https://sonus.essentialsedm.com/hls/live.m3u8"
+          : this.sourceUrl
+            ? "https://sonus.essentialsedm.com/hls/stream.m3u8"
+            : null,
     };
   }
 

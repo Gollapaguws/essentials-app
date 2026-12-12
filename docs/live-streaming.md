@@ -38,10 +38,27 @@ The public `/live/status` response reports both `live` (browser) and
 failures are exposed on the admin-only `/live/targets` response (URLs redacted)
 and shown in the last-error column of the Streaming screen.
 
+## Detection and reconnects
+
+The studio feed is detected by asking for the same `/hls/live.m3u8` the player
+requests, not only by the playlist file's mtime: a playlist that ends with
+`#EXT-X-ENDLIST` is the tail of a finished broadcast, so pointing the player at
+it looked like a dead stream with no error. The on-disk mtime is only the
+fallback when the HTTP request cannot be made. A detected feed is held for 15
+seconds so an encoder reconnect does not make the player and the simulcast
+pushes flap. `GET /live/status` reports the studio playlist in `hls` too, and
+`GET /live/encoder-settings` reports `encoderLive` and `streamKeyPresent`.
+
+Browser ingest sockets are pinged every 30 seconds and closed when they stop
+answering or send no media for 20 seconds (codes `4000`/`4008`); a dead ffmpeg
+closes them with `1011`. The streaming pages reconnect with backoff instead of
+leaving the encoder running against a socket nobody reads.
+
 ## MediaMTX expectations
 
 - RTSP on `:8554` and RTMP on `:1935`.
 - The browser path and the studio path both publish to the same HLS output used
   by the public player.
-- The studio path is what `hls/live.m3u8` is generated from; a recent mtime means
-  the encoder is live.
+- The studio path is what `hls/live.m3u8` is generated from. nginx serves that
+  directory with `Cache-Control: no-cache` so a stopped encoder's closed
+  playlist is never served from cache.

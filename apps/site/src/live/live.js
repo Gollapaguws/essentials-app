@@ -56,12 +56,27 @@ function pickMimeType() {
   return "";
 }
 
+/** Server close codes in the 44xx range are refusals, not network drops. */
+const isRefusal = (code) => code >= 4400 && code < 4500;
+
+function closeReason(event) {
+  if (event?.reason) return event.reason;
+  if (event?.code === 1006) return "The connection to the streaming server was lost";
+  if (event?.code === 4401 || event?.code === 4403) return "Not authorized — admin login required";
+  return "The stream connection closed";
+}
+
 /**
  * Screen+mic → live RTSP.
  * getDisplayMedia → MediaRecorder (WebM container) → WebSocket → ffmpeg → MediaMTX → RTSP.
- * Returns { stop }. Works in Chrome/Edge.
+ * Works in Chrome/Edge.
+ *
+ * A dropped socket does not end the broadcast: the same tracks are re-wrapped in
+ * a fresh MediaRecorder (a WebM stream can only be probed once) and reconnected
+ * with exponential backoff. `onState` reports connecting/live/reconnecting/ended
+ * so the page never claims to be broadcasting while it is not.
  */
-export async function startScreenIngest() {
+export async function startScreenIngest({ onState } = {}) {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     throw new Error("Screen capture is not supported in this browser (use Chrome or Edge)");
   }
@@ -78,40 +93,123 @@ export async function startScreenIngest() {
   // Send the JWT as a WebSocket subprotocol, not a query parameter: URLs are
   // written to nginx access logs and browser history, tokens should not be.
   const bearer = token();
-  const ws = bearer
-    ? new WebSocket(`${WS_BASE}/live/ingest`, ["bearer", bearer])
-    : new WebSocket(`${WS_BASE}/live/ingest`);
-  const closeCode = new Promise((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error("WS connect failed (admin login + MFA required)"));
-    ws.onclose = (e) => { if (e.code === 4401 || e.code === 4403) reject(new Error("Not authorized — admin login required")); else resolve(); };
-  });
-  await closeCode.catch(() => { throw new Error("Connection refused by server (admin + MFA required)"); });
-
-  const rec = new MediaRecorder(stream, { mimeType: pickMimeType(), videoBitsPerSecond: 800_000, audioBitsPerSecond: 96_000 });
-  const queue = [];
-  let closed = false;
-
-  rec.ondataavailable = (e) => {
-    if (!e.data || !e.data.size || closed) return;
-    if (ws.readyState === 1) ws.send(e.data);
-  };
-  ws.onclose = () => { closed = true; };
-
-  rec.start(500); // flush every 500ms
+  const url = `${WS_BASE}/live/ingest`;
+  /** Past this many queued bytes the uplink is stalled; drop chunks instead. */
+  const MAX_BUFFERED = 2_000_000;
+  const MAX_RETRIES = 6;
 
   let stopped = false;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    try { rec.stop(); } catch {}
-    closed = true;
-    try { ws.close(); } catch {}
-    stream.getTracks().forEach((t) => t.stop());
+  let socket = null;
+  let rec = null;
+  let retries = 0;
+  let retryTimer = null;
+
+  const report = (state, detail) => { try { onState?.(state, detail); } catch { /* page is gone */ } };
+
+  const stopRecorder = () => {
+    try { if (rec && rec.state !== "inactive") rec.stop(); } catch { /* already stopped */ }
+    rec = null;
   };
 
-  // auto-stop when the user clicks "stop sharing"
-  stream.getVideoTracks()[0].addEventListener("ended", stop);
+  const stopTracks = () => {
+    for (const track of stream.getTracks()) { try { track.stop(); } catch { /* ended */ } }
+  };
 
-  return { stop };
+  const finish = (message) => {
+    if (stopped) return;
+    stopped = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    stopRecorder();
+    try { socket?.close(); } catch { /* gone */ }
+    socket = null;
+    stopTracks();
+    report("ended", message);
+  };
+
+  const connect = () => new Promise((resolve, reject) => {
+    const ws = bearer ? new WebSocket(url, ["bearer", bearer]) : new WebSocket(url);
+    socket = ws;
+    let opened = false;
+    const timer = setTimeout(() => {
+      if (opened) return;
+      try { ws.close(); } catch { /* gone */ }
+      const err = new Error("The streaming server did not answer");
+      err.retry = true;
+      reject(err);
+    }, 15_000);
+
+    ws.onopen = () => { opened = true; clearTimeout(timer); resolve(ws); };
+    ws.onerror = () => {
+      if (opened) return;
+      clearTimeout(timer);
+      const err = new Error("Could not reach the streaming server");
+      err.retry = true;
+      reject(err);
+    };
+    ws.onclose = (event) => {
+      clearTimeout(timer);
+      if (socket === ws) socket = null;
+      if (!opened) {
+        // The caller decides whether to retry; refusals are final.
+        const err = new Error(closeReason(event));
+        err.retry = !isRefusal(event.code);
+        reject(err);
+        return;
+      }
+      stopRecorder();
+      if (isRefusal(event.code)) { finish(closeReason(event)); return; }
+      scheduleRetry(closeReason(event));
+    };
+  });
+
+  const scheduleRetry = (message) => {
+    if (stopped || retryTimer) return;
+    if (retries >= MAX_RETRIES) {
+      finish(`${message}. Check your connection, then press GO LIVE again.`);
+      return;
+    }
+    retries += 1;
+    const delay = Math.min(1000 * 2 ** (retries - 1), 15_000);
+    report("reconnecting", `${message}. Retrying in ${Math.round(delay / 1000)}s…`);
+    retryTimer = setTimeout(() => { retryTimer = null; if (!stopped) start(); }, delay);
+  };
+
+  const start = () => {
+    if (stopped) return;
+    report(retries ? "reconnecting" : "connecting");
+    connect()
+      .then((ws) => {
+        if (stopped || ws !== socket) { try { ws.close(); } catch { /* gone */ } return; }
+        const recorder = new MediaRecorder(stream, {
+          mimeType: pickMimeType(),
+          videoBitsPerSecond: 800_000,
+          audioBitsPerSecond: 96_000,
+        });
+        recorder.ondataavailable = (e) => {
+          if (!e.data?.size || ws.readyState !== 1) return;
+          // A stalled uplink must not queue minutes of video in memory; the
+          // next chunk carries a fresh keyframe, so dropping is safe.
+          if (ws.bufferedAmount > MAX_BUFFERED) return;
+          try { ws.send(e.data); } catch { /* closed between checks */ }
+        };
+        recorder.onstop = () => { if (rec === recorder) rec = null; };
+        recorder.start(500); // flush every 500ms
+        rec = recorder;
+        retries = 0;
+        report("live");
+      })
+      .catch((err) => {
+        if (stopped) return;
+        if (!err.retry) { finish(err.message); return; }
+        scheduleRetry(err.message);
+      });
+  };
+
+  start();
+
+  // auto-stop when the user clicks "stop sharing"
+  stream.getVideoTracks()[0].addEventListener("ended", () => finish(null));
+
+  return { stop: () => finish(null) };
 }

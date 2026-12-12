@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  OnModuleDestroy,
 } from "@nestjs/common";
 import { WebSocketServer, WebSocket, RawData } from "ws";
 import type { IncomingMessage, Server } from "http";
@@ -14,6 +15,23 @@ import { DashboardSessionService } from "../auth/dashboard-session.service";
 
 /** Artists broadcast from the dashboard; admins keep the front-page screen share. */
 const BROADCAST_ROLES: readonly Role[] = ["artist", "admin"];
+/** How often a connected socket is pinged. */
+const HEARTBEAT_MS = 30_000;
+/** Close a broadcaster that has not sent media for this long. */
+const STALL_MS = 20_000;
+
+interface IngestSocket {
+  /** Answered the last ping; a half-open TCP connection never does. */
+  alive: boolean;
+  /** Passed authorization and owns the ingest engine. */
+  accepted: boolean;
+  /** When the last media frame arrived. */
+  lastFrame: number;
+  /** Already counted in `ingestClients`. */
+  counted: boolean;
+  /** Close already requested; do not re-check it every heartbeat. */
+  dropped: boolean;
+}
 
 /**
  * Raw-WS ingest endpoint (browser → RTSP).
@@ -26,10 +44,13 @@ const BROADCAST_ROLES: readonly Role[] = ["artist", "admin"];
  * last broadcaster disconnects.
  */
 @Injectable()
-export class LiveGateway {
+export class LiveGateway implements OnModuleDestroy {
   private readonly logger = new Logger(LiveGateway.name);
   private wss: WebSocketServer | null = null;
   private ingestClients = 0;
+  private readonly sockets = new Map<WebSocket, IngestSocket>();
+  private heartbeat: NodeJS.Timeout | null = null;
+  private unsubscribeIngestDown: (() => void) | null = null;
 
   constructor(
     private live: LiveService,
@@ -94,6 +115,40 @@ export class LiveGateway {
     if (this.ingestClients === 0) this.live.stopIngest();
   }
 
+  /** Close a socket with a reason, then force it shut if it does not answer. */
+  private drop(ws: WebSocket, code: number, reason: string) {
+    const state = this.sockets.get(ws);
+    if (state) state.dropped = true;
+    try { ws.close(code, reason.slice(0, 120)); } catch { /* already closing */ }
+    const timer = setTimeout(() => { try { ws.terminate(); } catch { /* gone */ } }, 5_000);
+    timer.unref?.();
+  }
+
+  /**
+   * A browser that slept, changed networks or lost its uplink leaves a
+   * half-open socket: the server keeps its ffmpeg ingest alive, the feed stays
+   * "LIVE" at 0 fps, and every other broadcast is refused. Ping it and close
+   * the ones that stop answering or stop sending media.
+   */
+  private checkSockets() {
+    const now = Date.now();
+    for (const [ws, state] of this.sockets) {
+      if (state.dropped) continue;
+      if (!state.alive) {
+        this.logger.warn("ingest socket missed a heartbeat");
+        this.drop(ws, 4000, "Heartbeat lost");
+        continue;
+      }
+      if (state.accepted && now - state.lastFrame > STALL_MS) {
+        this.logger.warn("ingest socket stopped sending media");
+        this.drop(ws, 4008, "No media received");
+        continue;
+      }
+      state.alive = false;
+      try { ws.ping(); } catch { /* closing */ }
+    }
+  }
+
   /** Called from main.ts once the HTTP server is listening. */
   attach(server: Server) {
     this.wss = new WebSocketServer({
@@ -109,10 +164,18 @@ export class LiveGateway {
         .map((part) => part.trim());
       const token = protocols[0] === "bearer" ? protocols[1] ?? "" : "";
       this.logger.log(`ingest connect: token ${token ? "present" : "absent"}, cookie ${req.headers.cookie ? "present" : "absent"}`);
+      const state: IngestSocket = { alive: true, accepted: false, lastFrame: Date.now(), counted: false, dropped: false };
+      this.sockets.set(ws, state);
+      ws.on("pong", () => { state.alive = true; });
+      ws.on("close", () => {
+        const previous = this.sockets.get(ws);
+        this.sockets.delete(ws);
+        if (previous?.counted) this.clientGone();
+      });
       // Without this, a broken frame would emit 'error' with no listener.
       ws.on("error", (e) => {
         this.logger.warn(`ingest socket: ${e.message}`);
-        try { ws.close(); } catch {}
+        this.drop(ws, 1011, "Socket error");
       });
       (async () => {
         const { role, userId } = await this.authorize(req, token);
@@ -129,8 +192,12 @@ export class LiveGateway {
             : { bookingId: active!.id, stageName: active!.stageName, title: active!.title },
         );
         this.ingestClients += 1;
+        state.accepted = true;
+        state.counted = true;
+        state.lastFrame = Date.now();
         this.logger.log(`ingest accepted (${role})`);
         ws.on("message", (data: RawData) => {
+          state.lastFrame = Date.now();
           const buf = Buffer.isBuffer(data)
             ? data
             : Buffer.concat(
@@ -138,18 +205,42 @@ export class LiveGateway {
               );
           if (buf.length) this.live.writeIngest(buf);
         });
-        ws.on("close", () => this.clientGone());
       })().catch((e) => {
         this.logger.warn(`ingest rejected: ${(e as Error).message}`);
-        try { ws.close(4401, String((e as Error).message).slice(0, 100)); } catch {}
+        this.drop(ws, 4401, String((e as Error).message));
       });
     });
     this.wss.on("error", (e) => this.logger.error(`ws: ${e.message}`));
+
+    // When ffmpeg dies mid-broadcast the browser keeps encoding into a pipe
+    // nobody reads: viewers freeze while the DJ's page still says LIVE. Close
+    // the socket with a reason so the client can reconnect from scratch.
+    this.unsubscribeIngestDown = this.live.onIngestDown((reason) => {
+      this.logger.warn(`ingest engine down: ${reason}`);
+      for (const [ws, state] of this.sockets) if (state.accepted) this.drop(ws, 1011, reason);
+    });
+
+    this.heartbeat = setInterval(() => this.checkSockets(), HEARTBEAT_MS);
+    this.heartbeat.unref?.();
+
     this.logger.log("live ingest WS ready at /live/ingest");
   }
 
   /** Keep a reference so the module graph keeps the gateway provider alive. */
   get server() {
     return this.wss;
+  }
+
+  onModuleDestroy() {
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+    this.unsubscribeIngestDown?.();
+    this.unsubscribeIngestDown = null;
+    for (const ws of this.sockets.keys()) {
+      try { ws.terminate(); } catch { /* gone */ }
+    }
+    this.sockets.clear();
+    this.wss?.close();
+    this.wss = null;
   }
 }

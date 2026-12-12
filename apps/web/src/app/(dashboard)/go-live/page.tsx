@@ -437,7 +437,16 @@ export default function GoLive() {
         audioBitsPerSecond: 96_000,
       });
       recorder.ondataavailable = (event) => {
-        if (event.data.size && ws.readyState === WebSocket.OPEN) ws.send(event.data);
+        if (!event.data.size || ws.readyState !== WebSocket.OPEN) return;
+        // A stalled uplink would otherwise queue minutes of video in memory.
+        // Dropping a chunk is safe: the next one starts with a fresh keyframe.
+        if (ws.bufferedAmount > 2_000_000) return;
+        try {
+          ws.send(event.data);
+        } catch {
+          // The socket closed between the readyState check and the send; the
+          // close handler already reset the page.
+        }
       };
       recorder.start(500); // a cluster every half second keeps latency low
       recRef.current = recorder;
