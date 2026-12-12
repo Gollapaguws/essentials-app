@@ -31,8 +31,9 @@ const montserrat = localFont({
 });
 
 // Inlined by next.config.js at build time; the guard compares it with what the
-// server is serving now.
-export const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
+// server is serving now. Module-local: Next reserves the exports of a route
+// file, and nothing outside this layout reads it.
+const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
 
 // The dashboard is served from the same host as the public site, so one URL
 // names it in share previews. Absolute, not relative: metadataBase is not set,
