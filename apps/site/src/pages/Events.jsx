@@ -4,6 +4,7 @@ import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import { setPageMeta } from "@/lib/share";
 import { API_BASE } from "@/lib/apiBase";
+import { NEWSLETTER_SIGNUP_URL } from "@/lib/newsletter";
 
 const API_URL = API_BASE;
 
@@ -65,8 +66,16 @@ export default function Events() {
 
           {state === "ready" && !events.length && (
             <p className="noir-note">
-              No dates are on sale right now. Get on the list and you will hear about the next
-              room before anyone else.
+              No dates are on sale right now.{" "}
+              <a
+                href={NEWSLETTER_SIGNUP_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="noir-quiet-link"
+              >
+                Get on the list
+              </a>{" "}
+              and you will hear about the next room before anyone else.
             </p>
           )}
 

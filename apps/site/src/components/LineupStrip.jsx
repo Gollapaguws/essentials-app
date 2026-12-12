@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { NEWSLETTER_SIGNUP_URL } from "@/lib/newsletter";
 
 export default function LineupStrip({ events = [] }) {
   const hasEvents = events.length > 0;
@@ -92,7 +93,12 @@ export default function LineupStrip({ events = [] }) {
             </article>
           )}
 
-        <a href="#contact" className="noir-frame noir-frame-cta">
+        <a
+          href={NEWSLETTER_SIGNUP_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="noir-frame noir-frame-cta"
+        >
           <span className="noir-micro">Join the list</span>
           <span className="noir-frame-title">JOIN THE LIST</span>
           <span className="noir-micro">→</span>
@@ -103,8 +109,16 @@ export default function LineupStrip({ events = [] }) {
         <>
           <span className="noir-micro noir-lbl-block">Lineup</span>
           <p className="noir-note">
-            The next SONUS room is still being built. Get on the list and you
-            will hear about it before anyone else.
+            The next SONUS room is still being built.{" "}
+            <a
+              href={NEWSLETTER_SIGNUP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="noir-quiet-link"
+            >
+              Get on the list
+            </a>{" "}
+            and you will hear about it before anyone else.
           </p>
         </>
       )}
