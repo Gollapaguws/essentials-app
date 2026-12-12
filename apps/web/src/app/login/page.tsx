@@ -22,6 +22,13 @@ export default function LoginPage() {
   const router = useRouter();
 
   const routeByRole = (me: MeResponse) => {
+    // Two-step verification comes before a forced password change: an aal1
+    // session cannot change its password once a factor exists, so the reset
+    // screen has to wait until the authenticator has been proved.
+    if (me.mfaRequired) {
+      router.replace("/auth/mfa");
+      return;
+    }
     // A new address picks its own password before any role gate applies.
     if (me.mustResetPassword) {
       router.replace("/auth/password");

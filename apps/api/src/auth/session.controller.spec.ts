@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { SKIP_PASSWORD_RESET_KEY } from "../common/skip-password-reset.decorator";
 import { SessionController } from "./session.controller";
 import type { DashboardSessionService } from "./dashboard-session.service";
 import type { AgentIdentityService } from "./agent-identity.service";
@@ -209,5 +210,24 @@ describe("SessionController recovery links", () => {
     expect(sessions.startRecovery.mock.calls[0][1]).toBe(
       "http://72.62.211.31:4200/dashboard/auth/callback?type=recovery",
     );
+  });
+});
+
+describe("SessionController two-step bootstrap", () => {
+  // A forced password change can only run on an aal2 session once a factor
+  // exists, so the MFA routes must stay reachable while the gate is pending —
+  // otherwise the reset screen can never be satisfied.
+  it.each([
+    "factors",
+    "enroll",
+    "challenge",
+    "verify",
+    "recoveryStatus",
+    "generateRecovery",
+    "consumeRecovery",
+  ])("leaves %s reachable before the first-login password is chosen", (method) => {
+    const handler = (SessionController.prototype as unknown as Record<string, object>)[method];
+
+    expect(Reflect.getMetadata(SKIP_PASSWORD_RESET_KEY, handler)).toBe(true);
   });
 });
