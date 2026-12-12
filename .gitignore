@@ -36,3 +36,8 @@ apps/mobile/ios/
 # Android upload key and its passwords. EAS keeps the authoritative copy;
 # this folder only exists so a local prebuild cannot destroy the key.
 apps/mobile/credentials/
+
+# Site QA scan working output: raw JSON per domain, failure screenshots and any
+# future captures. The report itself (docs/site-qa-scan-report.md) and the spec
+# are reviewed documents and stay tracked.
+docs/site-qa-scan/
