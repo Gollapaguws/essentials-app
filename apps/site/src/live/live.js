@@ -68,7 +68,16 @@ export async function startScreenIngest() {
   const stream = await navigator.mediaDevices.getDisplayMedia({
     // 720p keeps the server's single transcoder within budget.
     video: { width: { max: 1280 }, height: { max: 720 }, frameRate: { ideal: 30, max: 30 } },
-    audio: { echoCancellation: true, noiseSuppression: true },
+    // This is a music stream: the browser's speech processing (echo cancel,
+    // noise suppression, auto gain) eats reverb tails and pumps the level, so
+    // all of it is off and the audio is captured at full 48 kHz stereo.
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      sampleRate: 48000,
+      channelCount: 2,
+    },
   });
   if (!stream.getVideoTracks().length) {
     stream.getTracks().forEach((t) => t.stop());
@@ -88,7 +97,8 @@ export async function startScreenIngest() {
   });
   await closeCode.catch(() => { throw new Error("Connection refused by server (admin + MFA required)"); });
 
-  const rec = new MediaRecorder(stream, { mimeType: pickMimeType(), videoBitsPerSecond: 800_000, audioBitsPerSecond: 96_000 });
+  // Light picture, full-quality sound (Opus, 48 kHz stereo).
+  const rec = new MediaRecorder(stream, { mimeType: pickMimeType(), videoBitsPerSecond: 800_000, audioBitsPerSecond: 192_000 });
   const queue = [];
   let closed = false;
 

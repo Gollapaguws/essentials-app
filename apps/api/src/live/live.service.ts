@@ -73,7 +73,10 @@ export class LiveService implements OnModuleDestroy {
         // 1s keyframes: MediaMTX cuts HLS segments on keyframes, so this yields
         // 1s segments and a much finer-grained live window for the player.
         "-pix_fmt", "yuv420p", "-g", "25", "-b:v", "600k", "-maxrate", "750k", "-bufsize", "1200k",
-        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "96k",
+        // The picture is already deliberately small; the audio is what people
+        // listen to, so it stays 48 kHz stereo AAC at 192k (transparent for
+        // music) instead of 96k, which audibly dulled the top end.
+        "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "192k",
         "-muxdelay", "0",
         "-f", "rtsp", "-rtsp_transport", "tcp",
         RTSP_PUSH,
@@ -202,10 +205,17 @@ export class LiveService implements OnModuleDestroy {
       [
         "-hide_banner", "-loglevel", "error",
         ...input,
+        // Low/medium picture, best audio: 48 kHz stereo AAC at 192k is
+        // transparent for music, and matches the usual 48 kHz source so the
+        // audio is not resampled on the way to the player.
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
-        "-b:v", "2500k", "-maxrate", "3000k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2",
-        "-f", "hls", "-hls_time", "2", "-hls_list_size", "3", "-hls_flags", "delete_segments",
+        "-b:v", "1200k", "-maxrate", "1500k", "-bufsize", "2500k", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        // HLS can only cut on a keyframe. Forcing one per second keeps the
+        // segments 1s long instead of the encoder default (~4s), so the player
+        // starts sooner and stays closer to live with the same buffer.
+        "-force_key_frames", "expr:gte(t,n_forced*1)", "-sc_threshold", "0",
+        "-f", "hls", "-hls_time", "1", "-hls_list_size", "6", "-hls_flags", "delete_segments",
         HLS_PLAYLIST,
       ],
       { stdio: ["ignore", "ignore", "pipe"] },
