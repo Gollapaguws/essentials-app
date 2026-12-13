@@ -440,6 +440,14 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Likely source:** legacy apex app (resolves with SITE-001).
 - **Suggested fix:** deploy the current build; if the duplicate persists,
   demote one wordmark to a non-heading element.
+- **Status (2026-12-13):** closed. The finding came from the legacy apex app
+  (SITE-001). The current build renders one `h1`
+  (`apps/site/src/components/essentials/Hero.jsx:32`); the wordmark in
+  `RoomChooser` is a `p`, so it adds no heading. P5 re-run on the apex front
+  page (`--routes / --viewports all --only P5`): 3 pass, 0 findings, exit 0.
+  Live values, the same at phone, tablet and desktop:
+  `h1_count: 1`, `h1_texts: ["ESSENTIALS"]`, outline `h1 ESSENTIALS` then four
+  `h2` sections, `skipped_levels: false`.
 
 ### SITE-011 — Sonus `/auth/callback` has no `h1` or heading outline
 
