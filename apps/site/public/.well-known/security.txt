@@ -1,0 +1,6 @@
+# Security contact for ESSENTIALS / SONUS public sites.
+# Replace only after the mailbox behind Contact is monitored.
+Contact: mailto:info@essentialsedm.com
+Expires: 2027-12-31T23:59:59.000Z
+Preferred-Languages: en
+Canonical: https://sonus.essentialsedm.com/.well-known/security.txt

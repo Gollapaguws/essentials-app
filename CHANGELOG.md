@@ -4,6 +4,19 @@ Notable changes to ESSENTIALS. Dates are UTC.
 
 ## Unreleased
 
+### Public site
+
+- **One session store.** On `essentialsedm.com`, `/login`, `/register`, the
+  password-reset pages, `/auth/callback` and `/dashboard` now redirect to
+  `sonus.essentialsedm.com`. Supabase's site URL and redirect allow-list are
+  sonus-only, so a sign-in started on the apex could not be seen by the console.
+- **A real `security.txt`.** Both hosts serve `/.well-known/security.txt` with a
+  monitored contact and an expiry; the SPA fallback no longer answers it with
+  HTML and a 200.
+- Hashed `/assets/*` are cached for a year with `immutable` on both hosts.
+- The Jotform support embed is a documented SRI exception: the vendor serves an
+  unversioned script that loads further bundles, so there is no stable hash.
+
 ### Dashboard
 
 - **A night has a P&L.** Night P&L (Night ops) shows, per night, gross ticket

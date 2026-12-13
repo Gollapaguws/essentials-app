@@ -41,10 +41,21 @@ and `/api/auth/me` correctly returns 401.
 
 All four Blocker/High findings moved after this snapshot: `SITE-001` no longer
 reproduces (the apex now serves the current build), `SITE-002` is deployed and a
-P1 re-scan returns 45 pass / 0 findings, `SITE-003` is fixed in the site's
-`setPageMeta`, and `SITE-004` no longer reproduces now that the apex uses the
-repo vhost. The counts above are the scan run as performed on 2026-12-12 and are
-left unchanged.
+P1 re-scan returns 45 pass / 0 findings, `SITE-003` is fixed in the site's `setPageMeta`, and `SITE-004` no longer
+reproduces now that the apex uses the repo vhost. The counts above are the scan
+run as performed on 2026-12-12 and are left unchanged.
+
+**Phase 2 close-out (2026-12-13).** The last four findings are resolved: SITE-007
+(cache parity) and SITE-015 (apex visit beacon) are fixed and verified live,
+SITE-013 now ships a real `security.txt`, and SITE-014 is a recorded, accepted
+exception (the vendor publishes no hashable embed). Apex auth and `/dashboard`
+now `302` to sonus per D1/D3, so one session store serves the console.
+
+Acceptance re-scan, 2026-12-13 (`docs/site-qa-scan/raw/phase2-2026-12-13/`):
+**762 pass, 0 fail, 0 warn, 0 findings** across both hosts, all routes and three
+viewports, including P11 redirects, P12 robots/sitemap, S1/S2 headers and S13
+security.txt. Both hosts serve the same asset hash (`index-BKh6-9JF.js`).
+
 
 **Top 5 issues**
 
@@ -361,6 +372,9 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Likely source:** apex CDN/origin caching rules.
 - **Suggested fix:** match the sonus cache policy at the apex. Low-risk edge
   configuration change.
+- **Status (2026-12-13):** closed. The apex now serves the repo build and every
+  hashed `/assets/*` asset returns `public, max-age=31536000, immutable` with
+  `application/javascript`/`text/css` on both hosts; HTML stays `no-cache`.
 
 ### SITE-008 — Sonus route metadata falls outside the length bounds
 
@@ -503,6 +517,12 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Likely source:** static site root (`apps/site/public/`) and nginx.
 - **Suggested fix:** add `apps/site/public/.well-known/security.txt` with a
   monitored contact and expiry, and confirm nginx serves dotfiles in that path.
+- **Status (2026-12-13):** closed. `apps/site/public/.well-known/security.txt`
+  is shipped with a `Contact:` and `Expires:` and served as `text/plain` by an
+  explicit nginx location, so the SPA fallback can no longer answer it with
+  HTML and a 200. D5 resolved to `info@essentialsedm.com`: it is the only
+  monitored address that exists (no `security@` or `privacy@` mailbox is
+  provisioned; `/privacy` naming `privacy@` is tracked separately).
 
 ### SITE-014 — Jotform chat widget scripts have no SRI
 
@@ -521,6 +541,10 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   agent).
 - **Suggested fix:** post-launch polish — check whether Jotform publishes a
   versioned, hashable URL; otherwise document the exception. Not a blocker.
+- **Status (2026-12-13):** accepted exception. `cdn.jotfor.ms` serves an
+  unversioned embed that loads further bundles of its own; there is no stable
+  hash to pin and the vendor documents no SRI URL. Recorded in
+  `apps/site/index.html` next to the script. Revisit if a versioned URL appears.
 
 ### SITE-015 — Apex visit beacon returns 405
 
@@ -537,6 +561,8 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Likely source:** legacy apex app (resolves with SITE-001).
 - **Suggested fix:** no separate change; verify after the apex deployment.
   On the current sonus API the rate-limit controls are present and working.
+- **Status (2026-12-13):** closed. With a JSON body (the shape `App.jsx` sends)
+  `POST /api/site/visit` returns `200` with `X-RateLimit-*` on both hosts.
 
 ## 4. Security posture
 
