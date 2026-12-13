@@ -166,6 +166,10 @@ model Event {
   dressCode               String?
   ticketUrl               String?
   status                  EventStatus     @default(draft)
+  /// When this night's first ticket sale was recorded. Stamped once, by the
+  /// first write that takes a tier above zero, and never rewritten: the Phase 3
+  /// activation metric reads it, so it must not move with later edits.
+  firstSaleAt             DateTime?
   revenueSplitPromoterPct Int             @default(50)
   /// What the promoter will pay a DJ per hour. Each slot pays rate × its length.
   djFeePerHour            Int             @default(0)

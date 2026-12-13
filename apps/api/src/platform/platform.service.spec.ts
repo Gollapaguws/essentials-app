@@ -275,9 +275,12 @@ describe("PlatformService.onboarding", () => {
       slug: "nightshift",
     });
     db.venue.count.mockResolvedValue(1);
-    db.event.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+    db.event.count
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1);
     db.artistBooking.count.mockResolvedValue(1);
-    db.ticketTier.count.mockResolvedValue(1);
 
     await expect(service().onboarding(promoter)).resolves.toEqual({
       organisation: { id: "org-1", name: "Nightshift", slug: "nightshift" },
@@ -296,7 +299,6 @@ describe("PlatformService.onboarding", () => {
   it("returns an incomplete checklist scoped to the workspace or the owner", async () => {
     db.organisation.findUnique.mockResolvedValue(org("org-1", "New", "new"));
     db.event.count.mockResolvedValue(0);
-    db.ticketTier.count.mockResolvedValue(0);
 
     await expect(service().onboarding(promoter)).resolves.toMatchObject({
       steps: {
@@ -316,6 +318,9 @@ describe("PlatformService.onboarding", () => {
       where: { OR: [{ orgId: "org-1" }, { orgId: null, managerId: "user-1" }] },
     });
     expect(db.event.count).toHaveBeenNthCalledWith(1, { where: scope });
+    expect(db.event.count).toHaveBeenNthCalledWith(4, {
+      where: { AND: [scope, { firstSaleAt: { not: null } }] },
+    });
     expect(db.artistBooking.count).toHaveBeenCalledWith({
       where: {
         status: { in: ["confirmed", "completed"] },
@@ -326,8 +331,11 @@ describe("PlatformService.onboarding", () => {
 
   it("counts a night at an existing venue as venue setup", async () => {
     db.venue.count.mockResolvedValue(0);
-    db.event.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0).mockResolvedValueOnce(0);
-    db.ticketTier.count.mockResolvedValue(0);
+    db.event.count
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0);
 
     await expect(service().onboarding(promoter)).resolves.toMatchObject({
       steps: { venue: true, event: true, slots: false, lineup: false, published: false, sale: false },
