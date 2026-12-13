@@ -350,6 +350,10 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   (`Events · SONUS` → `Events · SONUS Underground`), give REM-OD a real bio
   fallback, trim the TRI-PHAZER description to ≤160, and lengthen the reset
   page description.
+- **Status (2026-12-13):** open. Still the only reason P4 fails on the shared
+  routes. The apex now shows the same bounds (`/events` title 15 chars,
+  `/reset-password` description 42, REM-OD description 28, TRI-PHAZER 180), so
+  one length pass in `share.js` and the page inputs fixes both hosts.
 
 ### SITE-009 — `/auth/callback` has no canonical/`og:url` and should be `noindex`
 
@@ -369,6 +373,13 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   `setRobots` call).
 - **Suggested fix:** call `setRobots("noindex,follow")` on mount; optionally
   exempt callback from canonical checks in the scanner.
+- **Status (2026-12-13):** open, and now worse on the apex. Without its own
+  metadata the page inherits the static defaults, so `/auth/callback` on
+  `essentialsedm.com` publishes the SONUS title and description instead of the
+  apex brand. Setting route metadata with `noindex` fixes the index signal and
+  the brand leak together.
+- **Evidence:** `raw/essentialsedm.com.json` and
+  `raw/sonus.essentialsedm.com.json` → `/auth/callback`, `checks.P4.evidence`
 
 ### SITE-010 — Apex front page renders two visible `h1` elements
 
