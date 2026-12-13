@@ -13,6 +13,8 @@ interface Onboarding {
     event: boolean;
     slots: boolean;
     lineup: boolean;
+    published: boolean;
+    sale: boolean;
   };
   complete: boolean;
 }
@@ -54,6 +56,20 @@ const STEPS: {
     href: "/applications",
     cta: "REVIEW APPLICATIONS",
   },
+  {
+    key: "published",
+    title: "Put the night on sale",
+    body: "Once the plan and budget are set, publish it: the night appears on the public events page and takes RSVPs and ticket clicks from there.",
+    href: "/events",
+    cta: "PUBLISH THE NIGHT",
+  },
+  {
+    key: "sale",
+    title: "Record your first sale",
+    body: "Enter what sold per ticket tier on the night's money panel. That one number is what the P&L, the budget and the settlement are built from.",
+    href: "/pnl",
+    cta: "RECORD A SALE",
+  },
 ];
 
 /**
@@ -76,7 +92,7 @@ export function PromoterOnboarding() {
   return (
     <Panel
       title={data.organisation ? `Welcome, ${data.organisation.name}` : "Welcome to your workspace"}
-      description="Four steps from an empty workspace to your first confirmed DJ. The checklist disappears when it is done."
+      description="Six steps from an empty workspace to your first recorded sale. The checklist disappears when it is done."
       actions={<Badge tone="info">{done} / {STEPS.length} COMPLETE</Badge>}
     >
       <div className="space-y-4">
@@ -144,7 +160,12 @@ export function PromoterOnboarding() {
         </ol>
 
         <p className="text-[11px] text-muted">
-          Want the longer version?{" "}
+          Once the sale is in, the DJ fees you agreed show on{" "}
+          <Link href="/settlements" className="text-muted underline hover:text-neon">
+            Settlements
+          </Link>
+          {" "}
+          (money in, money still out). Want the longer version?{" "}
           <Link href="/help" className="text-muted underline hover:text-neon">
             Read the first-night walkthrough
           </Link>
