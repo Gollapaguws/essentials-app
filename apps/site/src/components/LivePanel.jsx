@@ -65,18 +65,30 @@ export default function LivePanel({ idleLoop = "" }) {
     if (Hls.isSupported()) {
       const hls = new Hls({
         // Normal mode buffers whole segments instead of chasing 200ms parts:
-        // a few seconds behind live, but a short encoder or network hiccup is
-        // absorbed by the buffer instead of freezing the feed.
+        // a short encoder or network hiccup is absorbed by the buffer instead
+        // of freezing the feed.
         lowLatencyMode: false,
         liveDurationInfinity: true,
-        // MediaMTX keeps a ~7 segment window, so staying 3 segments behind
-        // leaves headroom on both sides instead of hugging the evicted edge.
-        liveSyncDurationCount: 3,
-        liveMaxLatencyDurationCount: 6,
-        maxBufferLength: 40,
-        backBufferLength: 30,
-        // 1x: never chase the live edge by speeding playback up, which is what
-        // makes the picture visibly stutter and jump.
+        // Segments are 1s (the encoders force a keyframe every second), so
+        // 2 segments back is ~2s behind live: enough to start cleanly without
+        // making anybody listen to a growing buffer.
+        liveSyncDurationCount: 2,
+        liveMaxLatencyDurationCount: 4,
+        // Forward buffer is capped low on purpose. The old 40s ceiling let the
+        // player drift half a minute behind the room on a healthy connection;
+        // 10s is still five segment-fetches of slack.
+        maxBufferLength: 10,
+        maxMaxBufferLength: 20,
+        backBufferLength: 10,
+        // Fetch the first fragment while the level is still being picked, so
+        // the player starts on the first fragment instead of buffering first.
+        startFragPrefetch: true,
+        // Retry a segment instead of leaving the player stalled and rebuffering.
+        manifestLoadingMaxRetry: 4,
+        levelLoadingMaxRetry: 4,
+        fragLoadingMaxRetry: 6,
+        // 1x: never chase the live edge by speeding playback up, which detunes
+        // music slightly and makes the picture jump.
         maxLiveSyncPlaybackRate: 1,
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {

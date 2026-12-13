@@ -1,0 +1,28 @@
+# MediaMTX: RTSP in from the room, HLS out to the player.
+#
+# Installed to /opt/mediamtx/mediamtx.yml by scripts/deploy-current.sh, the same
+# way deploy/nginx-essentialsedm.conf is installed: the transcode settings below
+# decide what the live player actually sounds like, so they belong in review.
+#
+# Audio-first. THE ROOM is a music room: the picture only has to be clear
+# enough to follow, while the sound is the point. Video sits at 1.5 Mbps; audio
+# is 48 kHz stereo AAC at 256k, which is transparent for music. The audio rate
+# matches the usual 48 kHz encoder feed on purpose — at 44.1 kHz ffmpeg
+# resampled every stream and lost top end for no reason.
+#
+# Keyframes are forced once per second and segments are 1s: HLS can only cut on
+# a keyframe, so the old 2s request with the encoder's default (~4s) keyframe
+# interval really produced ~4s segments, and the player buffered four of them
+# before it could start. 1s segments start sooner and stay closer to live.
+rtspAddress: :8554
+rtmpAddress: :1935
+hlsAddress: :8888
+pathDefaults:
+  source: publisher
+paths:
+  essentials:
+    source: publisher
+  "~^(app/)?live-488108c0aa1e$":
+    source: publisher
+    runOnAvailable: /bin/sh -c "mkdir -p /var/www/essentialsedm/hls && ffmpeg -rtsp_transport tcp -i rtsp://localhost:8554/$MTX_PATH -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -force_key_frames expr:gte(t,n_forced*1) -sc_threshold 0 -b:v 1500k -maxrate 1800k -bufsize 3000k -c:a aac -profile:a aac_low -ar 48000 -ac 2 -b:a 256k -f hls -hls_time 1 -hls_list_size 6 -hls_flags delete_segments /var/www/essentialsedm/hls/live.m3u8"
+  all_others:

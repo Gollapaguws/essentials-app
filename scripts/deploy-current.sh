@@ -68,6 +68,20 @@ fi
 systemctl restart essentials-api
 sleep 6
 systemctl is-active essentials-api essentials-web
+
+# The media server's HLS transcode is audio-first and repo-managed too (see
+# deploy/mediamtx.yml). Only install and restart when it actually changed: a
+# mediamtx restart drops every listener, so it must not ride along on normal
+# deploys.
+if [ -f /opt/mediamtx/mediamtx.yml ]; then
+  if ! cmp -s deploy/mediamtx.yml /opt/mediamtx/mediamtx.yml; then
+    install -m 0644 deploy/mediamtx.yml /opt/mediamtx/mediamtx.yml
+    systemctl is-active --quiet mediamtx && systemctl restart mediamtx
+    echo "mediamtx config updated"
+  fi
+else
+  echo "mediamtx: not installed on this host, skipped"
+fi
 curl -s -o /dev/null -w "site:%{http_code}\n" https://sonus.essentialsedm.com/
 curl -s -o /dev/null -w "dashboard:%{http_code}\n" https://sonus.essentialsedm.com/dashboard
 curl -s -o /dev/null -w "api:%{http_code}\n" https://sonus.essentialsedm.com/api/auth/me
