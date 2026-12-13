@@ -13,6 +13,8 @@ const DEFAULTS = {
       "SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor.",
     imageAlt: "SONUS — underground music events across South Africa",
     path: "/",
+    qualifier: "Underground",
+    tagline: "SONUS brings underground music events to South Africa.",
   },
   essentials: {
     title: "ESSENTIALS — Underground Music Events in South Africa",
@@ -20,6 +22,8 @@ const DEFAULTS = {
       "ESSENTIALS runs warehouse parties, club nights and open-format sessions across South Africa. Dates, set times and the roster, pulled live.",
     imageAlt: "ESSENTIALS — underground rooms across South Africa",
     path: "/",
+    qualifier: "Live Events",
+    tagline: "ESSENTIALS runs underground music events across South Africa.",
   },
 };
 
@@ -47,6 +51,33 @@ function currentRoom() {
 }
 
 const limit = (value, max) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
+
+// Search engines cut a title at 65 characters and a description at 160, and
+// they have nothing to show under about 15 and 50. A route that supplies a short
+// name ("Events", a one-word stage name) or a thin bio fell outside those bounds.
+const TITLE_MIN = 15;
+const TITLE_MAX = 65;
+const DESC_MIN = 50;
+const DESC_MAX = 160;
+
+/**
+ * `"Events" · SONUS` is 14 characters, one short of the {@link TITLE_MIN} cut, so
+ * the tail that only exists to be read needs a word on it.
+ */
+function composeTitle(name, room) {
+  if (!name) return limit(room.title, TITLE_MAX);
+  const short = `${name} · ${room.brand}`;
+  const full = short.length < TITLE_MIN ? `${name} · ${room.brand} ${room.qualifier}` : short;
+  return limit(full, TITLE_MAX);
+}
+
+/** A thin bio still needs a sentence under it; the room's own tagline supplies it. */
+function composeDescription(text, room) {
+  const value = (text ?? "").trim();
+  if (!value) return limit(room.description, DESC_MAX);
+  if (value.length >= DESC_MIN) return limit(value, DESC_MAX);
+  return limit(`${value} — ${room.tagline}`, DESC_MAX);
+}
 
 /** Create or update a <meta>, keyed by `property=` or `name=`. */
 function upsertMeta(attr, key, content) {
@@ -99,8 +130,8 @@ export function setPageMeta({
   const resolvedBrand = brand || room.brand;
   const resolvedOrigin = origin || room.origin;
   const resolved = {
-    title: title ? `${limit(title, 70)} · ${resolvedBrand}` : room.title,
-    description: limit(description || room.description, 200),
+    title: composeTitle(title, { ...room, brand: resolvedBrand }),
+    description: composeDescription(description, room),
     image: image || room.image,
     imageAlt: imageAlt || room.imageAlt,
     url: `${resolvedOrigin}${path ?? room.path}`,
