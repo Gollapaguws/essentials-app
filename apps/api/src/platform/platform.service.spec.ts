@@ -295,6 +295,8 @@ describe("PlatformService.onboarding", () => {
 
   it("returns an incomplete checklist scoped to the workspace or the owner", async () => {
     db.organisation.findUnique.mockResolvedValue(org("org-1", "New", "new"));
+    db.event.count.mockResolvedValue(0);
+    db.ticketTier.count.mockResolvedValue(0);
 
     await expect(service().onboarding(promoter)).resolves.toMatchObject({
       steps: {
@@ -325,6 +327,7 @@ describe("PlatformService.onboarding", () => {
   it("counts a night at an existing venue as venue setup", async () => {
     db.venue.count.mockResolvedValue(0);
     db.event.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    db.ticketTier.count.mockResolvedValue(0);
 
     await expect(service().onboarding(promoter)).resolves.toMatchObject({
       steps: { venue: true, event: true, slots: false, lineup: false, published: false, sale: false },
