@@ -1,0 +1,108 @@
+# Phase 3 — onboarding to first recorded sale
+
+Program: `docs/app-improvement-program-spec.md` §10. North-star metric: the share
+of new workspaces that record a first ticket sale within 14 days.
+
+Owner decision defaults that this phase uses (from `docs/saas-decision-brief.md`,
+taken as settled unless the owner says otherwise):
+
+| # | Decision | Default in force here |
+| --- | --- | --- |
+| 1 | How a company joins | Invite-only; the admin creates the workspace, the owner invites staff |
+| 3 | Roles | Per workspace (`Membership.role`), never account-wide |
+| 4 | Venues | Shared across workspaces |
+| 5 | Pre-payment | 14-day trial of the free plan; no data locked at expiry |
+| 6 | Offboarding | Export on request, 30-day soft delete |
+
+## 1. Where the path stands
+
+Already built and live:
+
+- A promoter gets a workspace on their first authenticated request
+  (`PlatformService.personalOrganisation`) and holds `Membership.role` in it.
+- An admin creates workspaces, adds members, sets per-workspace roles and deletes
+  a workspace (`/platform/organisations…`).
+- `GET /platform/onboarding` returns a real-data checklist: venue, night, slots,
+  confirmed DJ. `/dashboard` renders it in `PromoterOnboarding` and hides it when
+  every step is done.
+- Publishing is a status the public site reads: `EventStatus.approved | live`.
+- Ticket money is recorded per tier (`TicketTier.soldQty × price`), and the
+  night's P&L, budget and settlements all read the same numbers.
+
+## 2. Findings (what keeps a workspace from finishing)
+
+| # | Finding | Severity | Where |
+| --- | --- | --- | --- |
+| ONB-001 | A ticket sale has no recorded timestamp: `TicketTier.soldQty` is a counter with no `firstSaleAt`. Time-to-first-sale cannot be measured, so the phase's headline metric has no source. | High (blocks the exit measure) | `schema.prisma`, `pnl.service` |
+| ONB-002 | The first-run checklist stops at "confirm a DJ" — it never asks for publish, a sale, or a settlement, so a promoter can finish it without ever recording revenue. | High | `platform.service.onboarding` |
+| ONB-003 | No invite flow. An owner cannot add staff without an admin, and there is no accept/decline or expiry. | High | `platform` module |
+| ONB-004 | Workspace creation is admin-only. A promoter with no workspace gets one silently from their email localpart, so nobody chooses the workspace name. | Medium | `personalOrganisation` |
+| ONB-005 | No plan or trial is attached to a new workspace, so every new workspace is unlimited until billing lands. | Medium (decision 5) | `billing` |
+| ONB-006 | Publishing a venue-managed night can sit in `pending_venue_approval` with no visible next step for either side. | Medium | `venues.service`, `/events` |
+| ONB-007 | Activation events are not shipped anywhere: there is no PostHog or Sentry in the codebase yet (Phase 1 §8.2 C/D). Until then the metric is a database query. | Medium | program-level dependency |
+| ONB-008 | Empty states on `/pnl`, `/settlements` and `/events` explain the screen, not the next action, and the help copy is only reachable from `/help`. | Low | `apps/web` |
+
+## 3. Slices
+
+### 3.1 Checklist to the first sale — **shipped in this branch**
+
+- `GET /platform/onboarding` gains `published` (a night the public site lists)
+  and `sale` (a ticket tier that has sold at least one). `complete` now means
+  "this workspace has recorded revenue", not "this workspace hired a DJ".
+- `PromoterOnboarding` shows six steps in the order a promoter actually works,
+  and ends with a link to Settlements because opening a report leaves no trace we
+  could honestly tick.
+- Verification: `platform.service.spec.ts` covers all-true, all-false and the
+  legacy-venue case; the dashboard reads the same payload.
+
+### 3.2 First-sale timestamp (ONB-001)
+
+- Add `Event.firstSaleAt` (nullable). Set it once, in the same transaction that
+  first moves a tier's `soldQty` above zero, and on `addTier` when a tier is
+  created already sold.
+- Read-only activation query in `docs/runbooks/` becomes the Phase 3 scorecard:
+  workspaces created per week, share with `firstSaleAt`, median days to sale.
+- Exit: the query returns non-null `firstSaleAt` for every workspace that has
+  sold, and the checklist's `sale` step reads the same column.
+
+### 3.3 Invite flow (ONB-003, ONB-004)
+
+- `WorkspaceInvite` (email, role, token hash, expiresAt, acceptedAt, invitedBy);
+  owner creates it from `/settings` (or `/users`), the invitee accepts on the
+  public site while signed in with the invited address.
+- A pending invite is the only way to join a workspace without an admin; the
+  membership is created on accept, never on create.
+- Expiry 7 days, one live invite per address per workspace, decline leaves the
+  token spent.
+- Exit: an owner invites a second person, that person accepts from a fresh
+  browser, sees only that workspace, and a declined or expired link explains
+  itself.
+
+### 3.4 Publish dead ends and empty states (ONB-006, ONB-008)
+
+- `pending_venue_approval` shows both sides what is waiting and who acts next.
+- Every money screen's empty state names the next action with a link, reusing
+  `apps/web/src/lib/help.ts`.
+
+### 3.5 Activation reporting (ONB-007)
+
+- When Phase 1 telemetry lands, emit `workspace_created`, `event_published`,
+  `ticket_sale_recorded` with the workspace id only; until then the scorecard is
+  the SQL from 3.2, and no percentage target is invented.
+
+## 4. Exit criteria (§10, restated so they can be checked)
+
+- [ ] A synthetic workspace reaches a recorded sale from an empty database
+      without operator help; the checklist ticks every step on the way.
+- [ ] `firstSaleAt` is set exactly once per workspace with a sale.
+- [ ] An owner invites staff; roles are per workspace and a second workspace
+      never leaks rows into the first (`org-isolation.db.spec.ts` covers it).
+- [ ] Activation rate and median time-to-first-sale are reported from one query.
+- [ ] `npm run smoke`, `npm run smoke:mfa`, `npm run e2e:dashboard`, the API
+      tests and the web build pass; the deploy gate is unchanged.
+
+## 5. Out of scope
+
+Billing enforcement and plan limits (decision 5 needs a price), custom domains
+and per-company public pages (decision 2), and mobile parity of the checklist
+(Phase 5).

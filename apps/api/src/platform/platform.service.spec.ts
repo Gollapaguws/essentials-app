@@ -22,9 +22,10 @@ jest.mock("@essentials/db", () => ({
     event: { count: jest.fn(), findMany: jest.fn() },
     invoice: { findMany: jest.fn() },
     artistBooking: { count: jest.fn() },
+    ticketTier: { count: jest.fn() },
   },
   ArtistBookingStatus: { confirmed: "confirmed", completed: "completed" },
-  EventStatus: { cancelled: "cancelled" },
+  EventStatus: { cancelled: "cancelled", approved: "approved", live: "live" },
 }));
 
 const db = prisma as unknown as {
@@ -46,6 +47,7 @@ const db = prisma as unknown as {
   event: { count: jest.Mock; findMany: jest.Mock };
   invoice: { findMany: jest.Mock };
   artistBooking: { count: jest.Mock };
+  ticketTier: { count: jest.Mock };
 };
 
 const org = (id: string, name = id, slug = id, kind = "promoter") => ({ id, name, slug, kind });
@@ -273,21 +275,38 @@ describe("PlatformService.onboarding", () => {
       slug: "nightshift",
     });
     db.venue.count.mockResolvedValue(1);
-    db.event.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    db.event.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockResolvedValueOnce(2);
     db.artistBooking.count.mockResolvedValue(1);
+    db.ticketTier.count.mockResolvedValue(1);
 
     await expect(service().onboarding(promoter)).resolves.toEqual({
       organisation: { id: "org-1", name: "Nightshift", slug: "nightshift" },
-      steps: { venue: true, event: true, slots: true, lineup: true },
+      steps: {
+        venue: true,
+        event: true,
+        slots: true,
+        lineup: true,
+        published: true,
+        sale: true,
+      },
       complete: true,
     });
   });
 
   it("returns an incomplete checklist scoped to the workspace or the owner", async () => {
     db.organisation.findUnique.mockResolvedValue(org("org-1", "New", "new"));
+    db.event.count.mockResolvedValue(0);
+    db.ticketTier.count.mockResolvedValue(0);
 
     await expect(service().onboarding(promoter)).resolves.toMatchObject({
-      steps: { venue: false, event: false, slots: false, lineup: false },
+      steps: {
+        venue: false,
+        event: false,
+        slots: false,
+        lineup: false,
+        published: false,
+        sale: false,
+      },
       complete: false,
     });
     // The workspace plus the account's own legacy rows — never a bare
@@ -307,10 +326,11 @@ describe("PlatformService.onboarding", () => {
 
   it("counts a night at an existing venue as venue setup", async () => {
     db.venue.count.mockResolvedValue(0);
-    db.event.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    db.event.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    db.ticketTier.count.mockResolvedValue(0);
 
     await expect(service().onboarding(promoter)).resolves.toMatchObject({
-      steps: { venue: true, event: true, slots: false, lineup: false },
+      steps: { venue: true, event: true, slots: false, lineup: false, published: false, sale: false },
     });
   });
 

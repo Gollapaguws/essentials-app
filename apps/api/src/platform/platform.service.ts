@@ -33,6 +33,8 @@ export interface PromoterOnboarding {
     event: boolean;
     slots: boolean;
     lineup: boolean;
+    published: boolean;
+    sale: boolean;
   };
   complete: boolean;
 }
@@ -168,7 +170,15 @@ export class PlatformService {
     const eventsWhere = eventScope(user);
     const venuesWhere = venueScope(user);
 
-    const [organisation, venues, events, eventsWithSlots, confirmedBookings] = await Promise.all([
+    const [
+      organisation,
+      venues,
+      events,
+      eventsWithSlots,
+      confirmedBookings,
+      publishedEvents,
+      recordedSales,
+    ] = await Promise.all([
       orgId
         ? prisma.organisation.findUnique({
             where: { id: orgId },
@@ -191,6 +201,16 @@ export class PlatformService {
           event: eventsWhere,
         },
       }),
+      // Publishing is the state the public site actually reads, so the checklist
+      // uses the same test the site does rather than a flag of its own.
+      prisma.event.count({
+        where: {
+          AND: [eventsWhere, { status: { in: [EventStatus.approved, EventStatus.live] } }],
+        },
+      }),
+      // A sale is a ticket tier that has sold at least one, which is the same
+      // number the night's P&L shows as revenue.
+      prisma.ticketTier.count({ where: { soldQty: { gt: 0 }, event: eventsWhere } }),
     ]);
 
     const steps = {
@@ -200,6 +220,8 @@ export class PlatformService {
       event: events > 0,
       slots: eventsWithSlots > 0,
       lineup: confirmedBookings > 0,
+      published: publishedEvents > 0,
+      sale: recordedSales > 0,
     };
 
     return {
