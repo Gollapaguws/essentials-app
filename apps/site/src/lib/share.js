@@ -1,4 +1,5 @@
 import { SITE_URL } from "@/lib/apiBase";
+import { isEssentialsRoom } from "@/lib/room";
 
 const SITE = SITE_URL;
 
@@ -6,13 +7,44 @@ const SITE = SITE_URL;
 // unfurler sees before any JavaScript runs, and this is what the browser shows
 // afterwards. Two different titles for the same page split the brand signal.
 const DEFAULTS = {
-  title: "SONUS — Underground Music Events in South Africa",
-  description:
-    "SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor.",
-  image: `${SITE}/og-default.png`,
-  imageAlt: "SONUS — underground music events across South Africa",
-  path: "/",
+  sonus: {
+    title: "SONUS — Underground Music Events in South Africa",
+    description:
+      "SONUS — a South African music events collective. Underground rooms, real sound systems, lineups built for the floor.",
+    imageAlt: "SONUS — underground music events across South Africa",
+    path: "/",
+  },
+  essentials: {
+    title: "ESSENTIALS — Underground Music Events in South Africa",
+    description:
+      "ESSENTIALS runs warehouse parties, club nights and open-format sessions across South Africa. Dates, set times and the roster, pulled live.",
+    imageAlt: "ESSENTIALS — underground rooms across South Africa",
+    path: "/",
+  },
 };
+
+/**
+ * The room the browser is actually in.
+ *
+ * Canonical, `og:url` and the brand suffix have to name the host that was
+ * requested: the same bundle answers on sonus.essentialsedm.com and
+ * essentialsedm.com, so defaulting to the build-time SITE_URL made every shared
+ * route on the apex claim the sonus URL. Read the live origin instead, and fall
+ * back to SITE_URL when there is no window (tests, prerender).
+ */
+function currentRoom() {
+  if (typeof window === "undefined") {
+    return { ...DEFAULTS.sonus, brand: "SONUS", origin: SITE, image: `${SITE}/og-default.png` };
+  }
+  const essentials = isEssentialsRoom();
+  const origin = window.location.origin;
+  return {
+    ...(essentials ? DEFAULTS.essentials : DEFAULTS.sonus),
+    brand: essentials ? "ESSENTIALS" : "SONUS",
+    origin,
+    image: `${origin}/og-default.png`,
+  };
+}
 
 const limit = (value, max) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
 
@@ -47,9 +79,9 @@ function upsertCanonical(href) {
  * title is worse than a generic one, so the default is applied whenever no page
  * claims the route.
  *
- * `brand` and `origin` are for the rooms that are not SONUS: essentialsedm.com
- * is its own site on the same bundle, so its canonical and its suffix have to
- * name that page instead of inheriting the label's.
+ * `brand` and `origin` override the detected room. Both default to the host that
+ * was requested: essentialsedm.com is its own site on the same bundle, so its
+ * canonical and its suffix have to name that page instead of the label's.
  *
  * @param {{ title?: string, description?: string, image?: string, imageAlt?: string, path?: string, type?: string, brand?: string, origin?: string }} [meta]
  */
@@ -60,15 +92,18 @@ export function setPageMeta({
   imageAlt,
   path,
   type = "website",
-  brand = "SONUS",
-  origin = SITE,
+  brand,
+  origin,
 } = {}) {
+  const room = currentRoom();
+  const resolvedBrand = brand || room.brand;
+  const resolvedOrigin = origin || room.origin;
   const resolved = {
-    title: title ? `${limit(title, 70)} · ${brand}` : DEFAULTS.title,
-    description: limit(description || DEFAULTS.description, 200),
-    image: image || DEFAULTS.image,
-    imageAlt: imageAlt || DEFAULTS.imageAlt,
-    url: `${origin}${path ?? DEFAULTS.path}`,
+    title: title ? `${limit(title, 70)} · ${resolvedBrand}` : room.title,
+    description: limit(description || room.description, 200),
+    image: image || room.image,
+    imageAlt: imageAlt || room.imageAlt,
+    url: `${resolvedOrigin}${path ?? room.path}`,
   };
 
   document.title = resolved.title;
@@ -80,7 +115,7 @@ export function setPageMeta({
   // navigation and let that route add its own below.
   setStructuredData(null);
 
-  upsertMeta("property", "og:site_name", brand);
+  upsertMeta("property", "og:site_name", resolvedBrand);
   upsertMeta("property", "og:type", type);
   upsertMeta("property", "og:title", resolved.title);
   upsertMeta("property", "og:description", resolved.description);
