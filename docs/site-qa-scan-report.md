@@ -350,10 +350,14 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   (`Events · SONUS` → `Events · SONUS Underground`), give REM-OD a real bio
   fallback, trim the TRI-PHAZER description to ≤160, and lengthen the reset
   page description.
-- **Status (2026-12-13):** open. Still the only reason P4 fails on the shared
-  routes. The apex now shows the same bounds (`/events` title 15 chars,
-  `/reset-password` description 42, REM-OD description 28, TRI-PHAZER 180), so
-  one length pass in `share.js` and the page inputs fixes both hosts.
+- **Status (2026-12-13):** closed. `setPageMeta` composes inside both bounds
+  now: a short page name gains the room's qualifier, a thin description gains
+  the room's tagline, and the title/description limits are 65 and 160. Live
+  values after the deploy (`7965429`), P4 on both hosts → 45 pass / 0 fail:
+  - `essentialsedm.com` — `/events` `Events · ESSENTIALS` (19),
+    `/reset-password` description 106, REM-OD description 92, TRI-PHAZER 160
+  - `sonus.essentialsedm.com` — `/events` `Events · SONUS Underground` (26),
+    REM-OD `REM-OD · SONUS Underground` (26), descriptions 99 and 160
 
 ### SITE-009 — `/auth/callback` has no canonical/`og:url` and should be `noindex`
 
@@ -373,11 +377,11 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
   `setRobots` call).
 - **Suggested fix:** call `setRobots("noindex,follow")` on mount; optionally
   exempt callback from canonical checks in the scanner.
-- **Status (2026-12-13):** open, and now worse on the apex. Without its own
-  metadata the page inherits the static defaults, so `/auth/callback` on
-  `essentialsedm.com` publishes the SONUS title and description instead of the
-  apex brand. Setting route metadata with `noindex` fixes the index signal and
-  the brand leak together.
+- **Status (2026-12-13):** closed. The page now sets its own metadata and
+  `robots: noindex,follow`. Live after the deploy (`7965429`):
+  `essentialsedm.com` → `Signing you in · ESSENTIALS` (27),
+  `sonus.essentialsedm.com` → `Signing you in · SONUS` (22), both with a canonical
+  on their own host and a 53-character description.
 - **Evidence:** `raw/essentialsedm.com.json` and
   `raw/sonus.essentialsedm.com.json` → `/auth/callback`, `checks.P4.evidence`
 

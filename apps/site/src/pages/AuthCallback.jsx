@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { DASHBOARD_ROLES } from "@essentials/auth";
 import { authCallbackUrl, supabase } from "@/lib/supabase";
 import { fetchMe, openDashboard, signInWithGoogle } from "@/lib/auth";
+import { setPageMeta, setRobots } from "@/lib/share";
 
 /** @type {import('react').CSSProperties} */
 const style = { minHeight: "80vh", display: "grid", placeItems: "center", padding: 24, textAlign: "center" };
@@ -25,6 +26,20 @@ export default function AuthCallback() {
   const type = params.get("type");
   const providerError = params.get("error_description");
   const handled = useRef(null);
+
+  // The exchange runs in the browser, so whatever <head> the shell shipped with
+  // is what a crawler and an unfurler keep. Without tags of its own this page
+  // published the label's defaults — including the SONUS title on the apex — and
+  // advertised itself as indexable. It is a transient handler: name it and keep
+  // it out of the index.
+  useEffect(() => {
+    setPageMeta({
+      title: "Signing you in",
+      description: "Finishing your sign-in and returning you to the site.",
+      path: "/auth/callback",
+    });
+    setRobots("noindex,follow");
+  }, []);
 
   useEffect(() => {
     const key = `${code ?? ""}|${type ?? ""}|${providerError ?? ""}|${attempt}`;

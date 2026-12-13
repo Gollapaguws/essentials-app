@@ -235,9 +235,13 @@ export class SessionController {
     return { ok: true, signedOut: true };
   }
 
+  // The two-step bootstrap is reachable while a first-login password reset is
+  // pending: an aal1 session cannot change its password once a factor exists,
+  // so the reset screen can only run after these endpoints have produced aal2.
   @Get("mfa/factors")
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   factors(@Req() req: Request) {
     return this.sessions.factors(req);
   }
@@ -246,6 +250,7 @@ export class SessionController {
   @HttpCode(200)
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   enroll(@Req() req: Request) {
     return this.sessions.enrollMfa(req);
   }
@@ -254,6 +259,7 @@ export class SessionController {
   @HttpCode(200)
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   challenge(@Body() dto: FactorDto, @Req() req: Request) {
     return this.sessions.challengeMfa(req, dto.factorId);
   }
@@ -262,6 +268,7 @@ export class SessionController {
   @HttpCode(200)
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async verify(@Body() dto: VerifyDto, @Req() req: Request) {
     await this.sessions.verifyMfa(req, dto.factorId, dto.challengeId, dto.code);
@@ -271,6 +278,7 @@ export class SessionController {
   @Get("mfa/recovery")
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   recoveryStatus(@Req() req: Request) {
     return this.sessions.recoveryStatus(req);
   }
@@ -279,6 +287,7 @@ export class SessionController {
   @HttpCode(200)
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   generateRecovery(@Req() req: Request) {
     return this.sessions.generateRecoveryCodes(req);
@@ -288,6 +297,7 @@ export class SessionController {
   @HttpCode(200)
   @UseGuards(SupabaseAuthGuard)
   @SkipMfa()
+  @SkipPasswordReset()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   consumeRecovery(@Body() dto: RecoveryCodeDto, @Req() req: Request) {
     return this.sessions.consumeRecoveryCode(req, dto.code);
