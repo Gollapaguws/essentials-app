@@ -59,7 +59,11 @@
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
     <!-- Jotform support agent. Visitors here are anonymous; the dashboard signs
-         a user in with an HMAC from the API instead of exposing the secret. -->
+         a user in with an HMAC from the API instead of exposing the secret.
+         SRI (SITE-014): cdn.jotfor.ms serves an unversioned embed that loads
+         further bundles of its own, so there is no stable hash to pin. The
+         exception is accepted and recorded in docs/site-qa-scan-report.md;
+         revisit if Jotform publishes a versioned, hashable URL. -->
     <script src="https://cdn.jotfor.ms/agent/embedjs/01a1babe34f070008319a590f5cfe59b9d41/embed.js" async></script>
   </body>
 </html>
