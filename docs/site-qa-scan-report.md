@@ -287,6 +287,28 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Suggested fix:** add explicit `301`s for `/signup`, `/sign-up`, `/events/`
   and a `302`/`301` for `/dashboard` at the vhost/edge. Quick win once the
   owner confirms the canonical dashboard origin.
+- **Status (2026-12-13):** closed for `/signup`, `/sign-up` and the trailing
+  slash; `/dashboard` was left as it is, because the console already answers
+  `/dashboard/` with a 308 to `/dashboard` and the public shell is not served
+  for it. `deploy/nginx-essentialsedm.conf` now sends `^/sign-?up/?$` to
+  `/register` on the requested host, and `location /` sends any remaining
+  trailing-slash public route to the slashless form. The more specific
+  locations (`/dashboard/`, `/media/`, `/webmail/`, `/assets/`) are matched
+  first, so their directories are not affected. The redirect target is written
+  as `https://$host/register`: a relative one is made absolute by nginx with
+  `$server_port`, which is the internal 8443 used by the TLS stream and is not
+  reachable from outside. Live after the deploy (`eae01cc`, `f6297a2`):
+  - `essentialsedm.com` — `/signup` → 301 `/register`, `/sign-up/?x=1` → 301
+    `/register?x=1`, `/events/` → 301 `/events`, `/dashboard/` → 308
+    `/dashboard`, `/webmail/` → 200
+  - `sonus.essentialsedm.com` — `/signup` → 301 `/register`, `/events/` → 301
+    `/events`
+
+  P11 re-run on both hosts (`--routes all --viewports all --only P11`): pass
+  each, 45 page runs, 0 findings, every case a single hop. `http://www` still
+  reaches `https://www` first, but `www.essentialsedm.com` resolves to the old
+  Cloudflare origin, not this vhost, so that hop is set at the edge and not in
+  this repo.
 
 ### SITE-006 — Apex `robots.txt` and `sitemap.xml` are missing
 
