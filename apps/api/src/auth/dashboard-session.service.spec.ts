@@ -478,7 +478,7 @@ describe("DashboardSessionService privileged actions", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("http://gotrue.test/auth/v1/user");
     expect(fetchMock.mock.calls[0][1].method).toBe("PUT");
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer at-1");
-    expect(fetchMock.mock.calls[1][0]).toBe("http://gotrue.test/auth/v1/logout?scope=global");
+    expect(fetchMock.mock.calls[1][0]).toBe("http://gotrue.test/auth/v1/logout");
     expect(fetchMock.mock.calls[1][1].method).toBe("POST");
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer at-1");
     expect(db.user.update).toHaveBeenCalledWith({

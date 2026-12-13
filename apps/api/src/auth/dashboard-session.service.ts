@@ -329,11 +329,9 @@ export class DashboardSessionService {
     await prisma.user.update({ where: { id: row.userId }, data: { mustResetPassword: false } });
     this.authUsers.invalidateById(row.userId);
 
-    // GoTrue has no admin route to revoke a user's sessions. Its documented way
-    // to end every session for the identity — including sessions created on the
-    // public site, which have no dashboard row — is a global logout with the
-    // user's own access token.
-    await this.gotrue("/logout?scope=global", { method: "POST", token }).catch((e) =>
+    // The password change already ended every other session. `/logout` is global
+    // by default, so this one call ends the session this browser still holds.
+    await this.gotrue("/logout", { method: "POST", token }).catch((e) =>
       this.logger.warn(`could not revoke upstream sessions: ${(e as Error).message}`),
     );
     await prisma.dashboardSession.deleteMany({ where: { userId: row.userId } });
