@@ -305,6 +305,23 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Suggested fix:** deploy the current site at the apex (SITE-001); its
   `robots.txt`/`sitemap.xml` then apply. Confirm the sitemap emits the apex
   host, not sonus.
+- **Status (2026-12-13):** closed in two steps. The apex deploy (SITE-001)
+  restored both files but they still named the label: the static
+  `apps/site/public/robots.txt` pointed at the sonus sitemap, and the sitemap
+  listed 25 sonus URLs. `apps/api/src/site/sitemap.controller.ts` now builds
+  both from the forwarded `Host`, checks it against a `KNOWN_HOSTS` allowlist,
+  maps `www` to the apex, and falls back to `SITE_URL` when the host is unknown,
+  so a forged host cannot poison a cached file. `deploy/nginx-essentialsedm.conf`
+  proxies `/robots.txt` to `/api/site/robots.txt`. The controller has a new spec
+  (`sitemap.controller.spec.ts`, 5 tests: apex host, `www`, host with port,
+  unknown host, robots sitemap line). Live after the deploy (`c861e5c`):
+  - `essentialsedm.com` → `Sitemap: https://essentialsedm.com/sitemap.xml`,
+    sitemap 36 `<loc>` entries, all on the apex host
+  - `sonus.essentialsedm.com` → `Sitemap: https://sonus.essentialsedm.com/sitemap.xml`,
+    sitemap 36 `<loc>` entries, all on the label host
+
+  P12 re-run on both hosts (`--routes all --viewports all --only P12`): 45 pass,
+  0 fail, 0 findings each, exit 0.
 
 ### SITE-007 — Apex hashed assets are cached for only 7 days, not immutable
 
