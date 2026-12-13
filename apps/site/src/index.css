@@ -1863,6 +1863,15 @@ textarea.noir-field {
   color: #f5efe0;
 }
 
+/* A quiet link that stands on its own rather than inside a sentence: the box
+   has to reach the 24 px tap-target minimum, not the 20 px a 12 px line gives. */
+.noir-quiet-link--tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 4px 4px 6px;
+}
+
 .noir-quiet-link--gold {
   border-bottom-color: rgba(168, 159, 145, 0.45);
   color: #f5efe0;
