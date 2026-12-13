@@ -48,9 +48,10 @@ export default function MfaPage() {
       }
       setIdentityFailed(false);
       // A session that already reached aal2 has nothing to do here (this is
-      // what escapes a stale redirect loop).
+      // what escapes a stale redirect loop). A pending first-login reset comes
+      // next; the password screen cannot run until this one is done.
       if (!me.mfaRequired) {
-        router.replace("/");
+        router.replace(me.mustResetPassword ? "/auth/password" : "/");
         return;
       }
 
@@ -92,7 +93,7 @@ export default function MfaPage() {
   const done = async () => {
     const me = await refresh();
     if (me && !me.mfaRequired) {
-      router.replace("/");
+      router.replace(me.mustResetPassword ? "/auth/password" : "/");
       return true;
     }
     return false;

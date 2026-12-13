@@ -7,8 +7,11 @@
  * Creates a throwaway promoter (Supabase identity + Prisma row), signs in with
  * the dashboard session cookie, enrolls TOTP, verifies a generated code, checks
  * that privileged analytics now answer at aal2, then generates and consumes a
- * recovery code. Always removes the identity, sessions, codes and the promoter
- * workspace the first authenticated request creates for it.
+ * recovery code. It also proves the forced first-login password reset works on
+ * an MFA account: data is blocked while the flag is set, the MFA bootstrap stays
+ * reachable, an aal1 session cannot change the password, and an aal2 session
+ * can. Always removes the identity, sessions, codes and the promoter workspace
+ * the first authenticated request creates for it.
  *
  * This is the deploy gate for the two things a plain smoke test cannot prove:
  * that a real second factor elevates the session, and that recovery codes are
@@ -320,6 +323,82 @@ async function main() {
       blockedEnroll.status === 401 && blockedEnroll.body?.code === "MFA_REQUIRED",
       { status: blockedEnroll.status, code: blockedEnroll.body?.code },
     );
+
+    // Forced first-login reset on an MFA account. GoTrue refuses a password
+    // update without aal2, so the reset has to run *after* the authenticator and
+    // the MFA bootstrap must stay reachable while the flag is set.
+    await prisma.user.update({ where: { id: userId }, data: { mustResetPassword: true } });
+
+    const pending = await req("/auth/me", { cookie });
+    check(
+      "a forced reset is visible on the identity",
+      pending.status === 200 && pending.body?.mustResetPassword === true,
+      { status: pending.status, mustResetPassword: pending.body?.mustResetPassword },
+    );
+
+    const gated = await req("/analytics/overview", { cookie });
+    check(
+      "data stays blocked until the new password is chosen",
+      gated.status === 403 && gated.body?.code === "PASSWORD_RESET_REQUIRED",
+      { status: gated.status, code: gated.body?.code },
+    );
+
+    const bootstrapWhilePending = await req("/auth/mfa/factors", { cookie });
+    check(
+      "the MFA bootstrap is reachable while a reset is pending",
+      bootstrapWhilePending.status === 200,
+      { status: bootstrapWhilePending.status },
+    );
+
+    const newPassword = `${randomUUID()}Bb2!`;
+    const aal1Reset = await req("/auth/password", {
+      method: "POST",
+      cookie: secondCookie,
+      body: { password: newPassword },
+    });
+    check(
+      "an aal1 session cannot change the password",
+      aal1Reset.status >= 400,
+      { status: aal1Reset.status },
+    );
+
+    const reset = await req("/auth/password", {
+      method: "POST",
+      cookie,
+      body: { password: newPassword },
+    });
+    check(
+      "POST /auth/password at aal2 → accepted",
+      reset.status === 200 && reset.body?.ok === true,
+      { status: reset.status, signedOut: reset.body?.signedOut },
+    );
+
+    const cleared = await prisma.user.findUnique({ where: { id: userId } });
+    check(
+      "the first-login flag is cleared",
+      cleared?.mustResetPassword === false,
+      { mustResetPassword: cleared?.mustResetPassword },
+    );
+
+    const oldPassword = await fetch(`${API}/auth/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    check("the old password no longer signs in", oldPassword.status !== 200, {
+      status: oldPassword.status,
+    });
+
+    const newLogin = await fetch(`${API}/auth/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: newPassword }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    check("the new password signs in", newLogin.status === 200, {
+      status: newLogin.status,
+    });
   } finally {
     try {
       if (authUserId) {

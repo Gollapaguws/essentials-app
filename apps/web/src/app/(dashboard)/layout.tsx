@@ -26,6 +26,12 @@ export default function DashboardLayout({ children }: { children: import("react"
       return;
     }
     if (!me) return; // /auth/me still in flight, failed transiently, or unreachable
+    // Two-step comes before a forced password change: an aal1 session cannot
+    // change its password while a factor exists.
+    if (me.mfaRequired) {
+      router.replace("/auth/mfa");
+      return;
+    }
     // First sign-in for a new address: no dashboard until it picks a password.
     if (me.mustResetPassword) {
       router.replace("/auth/password");
@@ -35,7 +41,6 @@ export default function DashboardLayout({ children }: { children: import("react"
       router.replace("/");
       return;
     }
-    if (me.mfaRequired) router.replace("/auth/mfa");
     // `/` is the promoter analytics home. Other roles own other pages, so send
     // them there before that page renders and 403s. (Paths here exclude the
     // `/dashboard` base path — Next strips it from `usePathname`.)
