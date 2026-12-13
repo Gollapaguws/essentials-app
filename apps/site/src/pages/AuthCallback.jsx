@@ -7,6 +7,9 @@ import { setPageMeta, setRobots } from "@/lib/share";
 
 /** @type {import('react').CSSProperties} */
 const style = { minHeight: "80vh", display: "grid", placeItems: "center", padding: 24, textAlign: "center" };
+// The state line is the page's only heading, so it is an h1. These declarations
+// keep the small tracked-out look the loading and error states have always had.
+const stateLine = { margin: "1em 0", fontSize: "inherit", fontWeight: 400, letterSpacing: 2 };
 
 /**
  * PKCE landing page for every Supabase redirect (sign-in link, OAuth, recovery).
@@ -127,7 +130,7 @@ export default function AuthCallback() {
     <div className="noir" style={style}>
       {error ? (
         <div style={{ display: "grid", gap: 12, maxWidth: 420, justifyItems: "center" }}>
-          <p style={{ letterSpacing: 2 }}>SIGN-IN FAILED</p>
+          <h1 style={stateLine}>SIGN-IN FAILED</h1>
           <p style={{ opacity: 0.7 }}>{error}</p>
           {oauthFailed ? (
             <button type="button" className="noir-btn" onClick={retryGoogle} disabled={retrying}>
@@ -138,17 +141,17 @@ export default function AuthCallback() {
               <button type="button" className="noir-btn" onClick={retryLoad}>
                 Try again
               </button>
-              <Link to="/forgot-password" className="noir-quiet-link">
+              <Link to="/forgot-password" className="noir-quiet-link noir-quiet-link--tap">
                 Send me a new link
               </Link>
             </>
           )}
-          <Link to="/login" className="noir-quiet-link">
+          <Link to="/login" className="noir-quiet-link noir-quiet-link--tap">
             Back to sign in
           </Link>
         </div>
       ) : (
-        <p style={{ letterSpacing: 2 }}>SIGNING YOU IN…</p>
+        <h1 style={stateLine}>SIGNING YOU IN…</h1>
       )}
     </div>
   );
