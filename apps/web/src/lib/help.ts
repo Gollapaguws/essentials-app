@@ -432,7 +432,7 @@ export const HELP_MANUALS: Record<HelpRole, HelpManual> = {
         title: "What support hands over",
         points: [
           "Money, roles, refunds, disputed fees, failed payments and bugs go to " + CONTACT + ", with the account email, the event or gig and what was expected.",
-          "Download your own data from the public privacy page, or send access, correction, deletion and objection requests to privacy@essentialsedm.com. The notice covers POPIA, GDPR/UK GDPR, CPA marketing and ECTA.",
+          "Download your own data from the public privacy page, or send access, correction, deletion and objection requests to info@essentialsedm.com. The notice covers POPIA, GDPR/UK GDPR, CPA marketing and ECTA.",
           "No reply time is ever promised to a customer, so keep it that way when you answer.",
           "The support agent answers from docs/chatbot-manual.md. When a screen or rule changes, that file changes with it — otherwise the bot keeps describing the old app.",
         ],

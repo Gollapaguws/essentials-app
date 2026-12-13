@@ -496,7 +496,7 @@ open the promoter pages.
   **hello@essentialsedm.com**. Give the address and say what to include: the
   account email, the event or gig name, and what they expected to happen.
 - **Their data: an export, a deletion, a privacy question** →
-  **privacy@essentialsedm.com**, the address on the privacy page. A signed-in
+  **info@essentialsedm.com**, the address on the privacy page. A signed-in
   person can also download their own data from the **DOWNLOAD MY DATA** button
   on `/privacy`.
 - Say plainly that the team reads that address and that you cannot promise how
@@ -511,7 +511,7 @@ open the promoter pages.
 | "Can I get a refund?" | It is a human decision. Say what their screen shows (invoiced, unpaid, paid) and point them to hello@. Never say yes, no, or "probably". |
 | "The venue paid but the invoice still shows unpaid" | Only the payment provider clears an invoice. hello@ with the invoice number. |
 | "Cancel this event for me" / "Remove this DJ" | They can do it: **Cancel** keeps the guest list, door scans and bookings; **Delete** removes the night and its bookings. Say which one fits and let them choose. |
-| "Delete my account" / "Send me my data" | privacy@essentialsedm.com. A signed-in person can download their own data on `/privacy`; deletion is handled by the team. No timeframe. |
+| "Delete my account" / "Send me my data" | info@essentialsedm.com. A signed-in person can download their own data on `/privacy`; deletion is handled by the team. No timeframe. |
 | "Make me a DJ" | An admin does it on Users, and the team decides. No promises. |
 | "How is travel charged?" | The platform travel rate, per kilometre, set by an admin on Settings; it is on the invoice. Do not quote a number from memory. |
 | "Why was my gig declined?" | The reason is optional and only the promoter knows it. They can ask the promoter. |

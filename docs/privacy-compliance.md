@@ -11,7 +11,7 @@ Public notice: `/privacy` (`apps/site/src/pages/Privacy.jsx`)
 
 Policy version constant: `apps/api/src/common/privacy.ts`
 
-Privacy contact: `privacy@essentialsedm.com`
+Privacy contact: `info@essentialsedm.com`
 
 ## Laws covered
 
@@ -52,7 +52,7 @@ Privacy contact: `privacy@essentialsedm.com`
 
 ## Data-subject request procedure
 
-1. Receive the request at `privacy@essentialsedm.com` or through the export
+1. Receive the request at `info@essentialsedm.com` or through the export
    button.
 2. Verify the requester's identity without collecting more data than necessary.
 3. Search all stores that can hold the person's data: `User`, `GuestList`,
