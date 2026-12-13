@@ -462,6 +462,11 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Likely source:** `apps/site/src/pages/AuthCallback.jsx` loading branch.
 - **Suggested fix:** render an `h1` in the loading and error states; pair with
   SITE-009's `noindex`.
+- **Status (2026-12-13):** closed. The loading and error state lines in
+  `AuthCallback.jsx` are now the page's `h1` (same size, weight and tracking as
+  before, so the look is unchanged). P5 re-run on `/auth/callback` after the
+  deploy (`6b3496d`): pass at phone, tablet and desktop, `h1_count: 1`,
+  `h1_texts: ["SIGN-IN FAILED"]`, outline a single `h1`.
 
 ### SITE-012 — Sonus callback's "Send me a new link" link is 20 px tall
 
@@ -477,6 +482,11 @@ discovered; sonus has 15 (two events, two DJs, and the deliberate bad-ID route).
 - **Likely source:** the callback error UI (link rendered by
   `AuthCallback.jsx`/`AuthLayout`).
 - **Suggested fix:** add vertical padding or `min-height: 24px` to the link.
+- **Status (2026-12-13):** closed. A new `noir-quiet-link--tap` modifier gives
+  a standalone quiet link a 24 px minimum box; both callback links use it.
+  P7 re-run on `/auth/callback` after the deploy (`6b3496d`): pass at phone,
+  no targets under 24 px. Measured on the live page: "Send me a new link"
+  133 × 29, "Back to sign in" 102 × 29.
 
 ### SITE-013 — No `security.txt` on either domain
 
