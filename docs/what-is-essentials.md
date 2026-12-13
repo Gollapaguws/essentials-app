@@ -213,7 +213,7 @@ admin. Ask at `hello@essentialsedm.com`.
 
 **Who can see my details?** Only what is needed to run the night. The privacy
 page lets you download everything held about you; questions go to
-`privacy@essentialsedm.com`.
+`info@essentialsedm.com`.
 
 **Something is broken, or I have a question.** Email
 `hello@essentialsedm.com` — money, roles and bugs all go to the same place.

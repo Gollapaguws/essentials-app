@@ -8,7 +8,9 @@ import { setPageMeta } from "@/lib/share";
 
 const LAST_UPDATED = "23 November 2026";
 const POLICY_VERSION = "2026-11-23";
-const PRIVACY_EMAIL = "privacy@essentialsedm.com";
+// Only info@essentialsedm.com is provisioned and monitored; a privacy@ alias does
+// not exist, so POPIA requests must land in the mailbox somebody actually reads.
+const PRIVACY_EMAIL = "info@essentialsedm.com";
 
 const requestMailto = (subject) =>
   `mailto:${PRIVACY_EMAIL}?subject=${encodeURIComponent(subject)}`;
