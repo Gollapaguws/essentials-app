@@ -329,12 +329,13 @@ export class DashboardSessionService {
     await prisma.user.update({ where: { id: row.userId }, data: { mustResetPassword: false } });
     this.authUsers.invalidateById(row.userId);
 
-    // GoTrue's admin endpoint revokes every refresh token for the identity —
-    // including sessions created on the public site, which have no dashboard row.
-    await this.gotrue(`/admin/users/${encodeURIComponent(row.authUid)}/sessions`, {
-      method: "DELETE",
-      service: true,
-    }).catch((e) => this.logger.warn(`could not revoke upstream sessions: ${(e as Error).message}`));
+    // GoTrue has no admin route to revoke a user's sessions. Its documented way
+    // to end every session for the identity — including sessions created on the
+    // public site, which have no dashboard row — is a global logout with the
+    // user's own access token.
+    await this.gotrue("/logout?scope=global", { method: "POST", token }).catch((e) =>
+      this.logger.warn(`could not revoke upstream sessions: ${(e as Error).message}`),
+    );
     await prisma.dashboardSession.deleteMany({ where: { userId: row.userId } });
   }
 
