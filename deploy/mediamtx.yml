@@ -24,5 +24,8 @@ paths:
     source: publisher
   "~^(app/)?live-488108c0aa1e$":
     source: publisher
-    runOnAvailable: /bin/sh -c "mkdir -p /var/www/essentialsedm/hls && ffmpeg -rtsp_transport tcp -i rtsp://localhost:8554/$MTX_PATH -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -force_key_frames expr:gte(t,n_forced*1) -sc_threshold 0 -b:v 1500k -maxrate 1800k -bufsize 3000k -c:a aac -profile:a aac_low -ar 48000 -ac 2 -b:a 256k -f hls -hls_time 1 -hls_list_size 6 -hls_flags delete_segments /var/www/essentialsedm/hls/live.m3u8"
+    # The keyframe expression must stay quoted: this line is handed to `sh -c`,
+    # and an unquoted `expr:gte(t,...)` is a syntax error in dash, which killed
+    # the transcode before it wrote a single segment.
+    runOnAvailable: /bin/sh -c "mkdir -p /var/www/essentialsedm/hls && ffmpeg -rtsp_transport tcp -i rtsp://localhost:8554/$MTX_PATH -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -force_key_frames 'expr:gte(t,n_forced*1)' -sc_threshold 0 -b:v 1500k -maxrate 1800k -bufsize 3000k -c:a aac -profile:a aac_low -ar 48000 -ac 2 -b:a 256k -f hls -hls_time 1 -hls_list_size 6 -hls_flags delete_segments /var/www/essentialsedm/hls/live.m3u8"
   all_others:
