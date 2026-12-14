@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useEffect, useMemo } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useSiteContent } from "@/lib/useSiteContent";
 import { SITE_URL } from "@/lib/apiBase";
@@ -18,6 +18,11 @@ import { setPageMeta, setStructuredData } from "@/lib/share";
 export default function Home() {
   const content = useSiteContent();
   const { search } = useLocation();
+  // The front page shows the next four nights only; the full season is on /events.
+  const featured = useMemo(
+    () => (Array.isArray(content.events) ? content.events : []).slice(0, 4),
+    [content.events],
+  );
   // Also the catch-all route: landing here resets whatever the last page claimed.
   useEffect(() => {
     setPageMeta({});
@@ -29,7 +34,7 @@ export default function Home() {
   // none. The full Event markup (with the real ISO start time) is on the night's
   // own page.
   useEffect(() => {
-    const listed = (Array.isArray(content.events) ? content.events : [])
+    const listed = featured
       .filter((event) => event?.eventId && event?.title)
       .map((event, index) => ({
         "@type": "ListItem",
@@ -47,7 +52,7 @@ export default function Home() {
           }
         : null,
     );
-  }, [content.events]);
+  }, [featured]);
 
   // GoTrue sends a failed or cancelled OAuth sign-in to the site root rather
   // than to the callback it was given (?error=access_denied&error_description=…).
@@ -65,7 +70,7 @@ export default function Home() {
           <LivePanel idleLoop={content.idleLoop} />
           <LiveChat />
         </Suspense>
-        <LineupStrip events={content.events} />
+        <LineupStrip events={featured} />
         <DjShowcase />
         <ManifestoQuote />
         <section className="noir-sec">
