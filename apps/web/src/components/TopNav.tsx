@@ -199,6 +199,13 @@ const links: NavLink[] = [
     roles: ["admin"],
   },
   {
+    href: "/team",
+    label: "Team",
+    group: "PLATFORM",
+    hint: "Who is in your workspace, and an invite link for the person who runs the door.",
+    roles: ["promoter", "admin"],
+  },
+  {
     href: "/settings",
     label: "Settings",
     group: "PLATFORM",

@@ -114,6 +114,8 @@ model User {
   mfaRecoveryCodes MfaRecoveryCode[]
   referralsGiven  Referral[]     @relation("Referrer")
   memberships     Membership[]
+  invitesSent     WorkspaceInvite[] @relation("WorkspaceInvitesSent")
+  invitesAccepted WorkspaceInvite[] @relation("WorkspaceInvitesAccepted")
   artistProfile   ArtistProfile?
   doorProfile     DoorProfile?
   artistNotes     ArtistNote[]
@@ -837,6 +839,7 @@ model Organisation {
 
   hub           Hub?          @relation(fields: [hubId], references: [id], onDelete: SetNull)
   members       Membership[]
+  invites       WorkspaceInvite[]
   events        Event[]
   venues        Venue[]
   socialPosts   SocialPost[]
@@ -868,6 +871,39 @@ model Membership {
   @@unique([orgId, userId])
   @@index([userId])
   @@index([orgId, role])
+}
+
+/// A link an owner sends to bring one person into their workspace.
+///
+/// The token is the claim, not a password: only its SHA-256 hash is stored, and
+/// the raw value exists in the mail and in the one API response that created it.
+/// Accepting needs a signed-in account whose email matches `email`, so a leaked
+/// link is useless to anyone else. A membership is created on accept, never on
+/// create, so an unaccepted invite leaves no account behind.
+model WorkspaceInvite {
+  id         String    @id @default(cuid())
+  orgId      String
+  /// Lower-cased at write time; compared case-insensitively on accept.
+  email      String
+  /// The role the membership will hold in this workspace. Never `admin`.
+  role       Role
+  /// sha256(raw token) as hex. The raw value is never stored.
+  tokenHash  String    @unique
+  invitedBy  String
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  acceptedBy String?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  inviter      User         @relation("WorkspaceInvitesSent", fields: [invitedBy], references: [id], onDelete: Cascade)
+  acceptedUser User?        @relation("WorkspaceInvitesAccepted", fields: [acceptedBy], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([email])
+  @@index([expiresAt])
 }
 
 model Hub {

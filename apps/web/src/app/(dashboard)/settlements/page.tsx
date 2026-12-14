@@ -8,6 +8,8 @@ import { PageHeader } from "@/components/console/PageHeader";
 import { Panel } from "@/components/console/Panel";
 import { Badge } from "@/components/console/Badge";
 import { DownloadButton } from "@/components/DownloadButton";
+import Link from "next/link";
+import { helpHref } from "@/lib/help";
 
 interface Gig {
   id: string;
@@ -132,7 +134,15 @@ export default function Settlements() {
                         {g.status === "completed" ? "" : " · not yet played"}
                       </p>
                     ))}
-                    {!e.gigs.length && <p className="text-muted text-xs mt-1">No confirmed DJs yet.</p>}
+                    {!e.gigs.length && (
+                      <p className="text-muted text-xs mt-1">
+                        No confirmed DJs yet —{" "}
+                        <Link href="/events" className="text-neon underline">
+                          confirm one on this night
+                        </Link>
+                        .
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">{rand(e.committed)}</td>
                   <td className="px-4 py-3 text-right">{rand(e.invoiced)}</td>
@@ -143,7 +153,13 @@ export default function Settlements() {
               {data && !data.events.length && (
                 <tr>
                   <td colSpan={5} className="px-4 py-6 text-center text-muted">
-                    No confirmed DJ fees yet.
+                    No confirmed DJ fees yet. Confirm a DJ on a night and their fee appears here.{" "}
+                    <Link href="/applications" className="text-neon underline">
+                      Open applications
+                    </Link>{" "}·{" "}
+                    <Link href={helpHref("promoter", "After the night")} className="text-muted underline hover:text-neon">
+                      How settlement works
+                    </Link>
                   </td>
                 </tr>
               )}

@@ -7,6 +7,7 @@ import { Stat } from "@/components/Stat";
 import { api } from "@essentials/api-client";
 import { errorMessage } from "@/lib/errors";
 import { useAuth } from "@/components/AuthProvider";
+import { helpHref } from "@/lib/help";
 
 interface Venue {
   id: string;
@@ -395,6 +396,10 @@ export default function VenuePortal() {
         {/* Approval workflow */}
         <section className="border border-line bg-surface rounded-xl p-4">
           <h2 className="font-bold text-neon uppercase text-sm tracking-wider mb-3">Pending event approvals</h2>
+          <p className="text-muted text-sm">
+            A promoter booked into your room. Approving puts the night on the public site and tells every
+            DJ. Until then the promoter cannot publish it, so this list is the next step.
+          </p>
           {pending.map((e) => (
             <div key={e.id} className="flex flex-wrap items-center justify-between border-t border-line py-3 gap-2">
               <div>
@@ -407,7 +412,15 @@ export default function VenuePortal() {
               </div>
             </div>
           ))}
-          {!pending.length && <p className="text-muted text-sm">Nothing pending.</p>}
+          {!pending.length && (
+            <p className="text-muted text-sm">
+              Nothing is waiting. Promoters see the night as &ldquo;waiting for venue approval&rdquo; until
+              you decide here.{" "}
+              <a href={helpHref("venue_manager", "Approving events")} className="text-neon underline">
+                How approvals work
+              </a>
+            </p>
+          )}
         </section>
 
         {/* Analytics */}

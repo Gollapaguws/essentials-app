@@ -20,6 +20,20 @@ export class CreateOrganisationDto {
   name!: string;
 }
 
+/**
+ * The roles an invite may grant. Narrower than `MEMBER_ROLES`: a workspace invite
+ * never makes a platform admin, and a DJ or guest has no workspace meaning.
+ */
+export const INVITE_ROLES = ["promoter", "venue_manager", "door"] as const;
+
+export class CreateInviteDto {
+  @IsEmail()
+  email!: string;
+
+  @IsIn(INVITE_ROLES as unknown as string[])
+  role!: Role;
+}
+
 export class AddOrganisationMemberDto {
   @IsEmail()
   email!: string;

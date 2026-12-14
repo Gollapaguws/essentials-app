@@ -10,6 +10,8 @@ import { PageHeader } from "@/components/console/PageHeader";
 import { Panel } from "@/components/console/Panel";
 import { Badge } from "@/components/console/Badge";
 import { EmptyState } from "@/components/console/EmptyState";
+import Link from "next/link";
+import { helpHref } from "@/lib/help";
 
 interface PnlSummary {
   totalTicketsSold: number;
@@ -235,6 +237,16 @@ export default function NightPnl() {
         <EmptyState
           title="No nights to price yet"
           description="A P&L is built from an event, so create one first — then its ticket bands, costs and checklist live here."
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
+              <Link href="/events" className="text-neon underline">
+                Create a night on Events
+              </Link>
+              <Link href={helpHref("promoter", "After the night")} className="text-muted underline hover:text-neon">
+                How the money adds up
+              </Link>
+            </div>
+          }
         />
       ) : null}
 
