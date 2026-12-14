@@ -145,13 +145,13 @@ export default function InvitePage() {
             ) : (
               <div className="space-y-2">
                 <Link
-                  href="/login"
+                  href={`/login?next=${encodeURIComponent(`/invite/${token ?? ""}`)}`}
                   className="block w-full rounded-lg bg-neon px-4 py-3 text-center text-xs font-black tracking-[0.18em] text-bg"
                 >
                   SIGN IN TO JOIN
                 </Link>
                 <p className="text-[11px] text-muted">
-                  Sign in with the address this invite was sent to, then open this link again to
+                  Sign in with the address this invite was sent to. You come back to this page to
                   join. No account yet? Create one with that address first.
                 </p>
               </div>

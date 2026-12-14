@@ -89,16 +89,24 @@ Already built and live:
   reopening the link succeeds and restores the membership if it was removed;
   expiry is 7 days; invalid, expired, revoked and used links all answer the same
   `410 INVITE_UNAVAILABLE` so nobody can probe which invites exist.
+- Sign-in comes back to the invite: the page links to
+  `/login?next=/invite/<token>`, and `lib/nextPath.ts` is the only place that
+  decides whether a `next` value is safe (a local path only, never another host
+  and never the sign-in page). `POST /auth/mfa` does not carry `next` through
+  yet, so a member with two-step verification lands on their home page and
+  reopens the link.
 - Verification: `invite.service.spec.ts` covers masking, the four unavailable
   states, email mismatch, single use, the concurrent-accept race, resend
   rotation, revoke, already-member, pending-invite, mail failure and the
-  manager check.
+  manager check. `invite.db.spec.ts` runs the accept path against a real
+  `*_test` database: the membership lands in the named workspace only, another
+  account cannot take the link, a second workspace's role leaves the first
+  alone, an owner of B cannot invite into A, and one address has one live link.
+  `nextPath.spec.ts` covers the safe-path rule.
 
 Still open from this slice: a decline action (the doc above asked for one; a
 link that is not accepted simply expires, and `CANCEL` lets the owner withdraw
-it), a workspace switcher on the client, and accepting straight after sign-in
-(the login page does not carry a `next` path yet, so the invitee returns to the
-link).
+it) and a workspace switcher on the client.
 
 ### 3.4 Publish dead ends and empty states (ONB-006, ONB-008) — **shipped in this branch**
 
@@ -128,10 +136,12 @@ link).
 - [ ] A synthetic workspace reaches a recorded sale from an empty database
       without operator help; the checklist ticks every step on the way.
 - [ ] `firstSaleAt` is set exactly once per workspace with a sale.
-- [ ] An owner invites staff; roles are per workspace and a second workspace
+- [x] An owner invites staff; roles are per workspace and a second workspace
       never leaks rows into the first (`org-isolation.db.spec.ts` covers it).
-      Invite creation and accept are covered by `invite.service.spec.ts`; the
-      two-workspace accept path has not been run against a real database yet.
+      Invite creation and accept are covered by `invite.service.spec.ts`, and
+      the two-workspace accept path by `invite.db.spec.ts` against a real
+      `*_test` database.
+      Run it with `TEST_DATABASE_URL=…/<name>_test npm test -w @essentials/api`.
 - [ ] Activation rate and median time-to-first-sale are reported from one query.
 - [ ] `npm run smoke`, `npm run smoke:mfa`, `npm run e2e:dashboard`, the API
       tests and the web build pass; the deploy gate is unchanged.

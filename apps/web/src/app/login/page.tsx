@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { DASHBOARD_ROLES, landingPath, type MeResponse } from "@essentials/auth";
 import { ApiError, isTransient, session } from "@/lib/session";
 import { siteAuth, siteAuthCallback, siteLoginUrl } from "@/lib/siteAuth";
+import { nextPath } from "@/lib/nextPath";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 /** Sign-in for every dashboard role: email and password. */
@@ -38,7 +39,9 @@ export default function LoginPage() {
       setError("Dashboard is for DJs, promoters, venue managers, door staff and admins.");
       return;
     }
-    router.replace(me.mfaRequired ? "/auth/mfa" : landingPath(me.user.role));
+    // An invite link names the page to return to. A two-step verification visit
+    // does not carry it through yet, so that path lands on the role's home page.
+    router.replace(nextPath(window.location.search) ?? landingPath(me.user.role));
   };
 
   // Already signed in with a live session cookie? Go straight in.
