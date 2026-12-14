@@ -131,18 +131,43 @@ it) and a workspace switcher on the client.
   `ticket_sale_recorded` with the workspace id only; until then the scorecard is
   the SQL from 3.2, and no percentage target is invented.
 
+### 3.6 The whole path, proved on a database — **shipped in this branch**
+
+- `apps/api/src/platform/activation.db.spec.ts` takes a fresh workspace from an
+  empty database to a recorded sale with the services the API calls, so the
+  Phase 3 exit path is a test and not a hope:
+  room → night (approved because the promoter manages the room) → slot plan →
+  DJ applies and is confirmed → ticket takings.
+- After each step it reads `GET /platform/onboarding` and asserts exactly the
+  steps that should be ticked, so a step that ticks too early fails here.
+- It also proves the stamp is written once (later edits and a second sold tier
+  leave it alone) and runs the activation scorecard query from the runbook,
+  narrowed to that workspace.
+- `npm test` skips it without `TEST_DATABASE_URL`; the deploy gate is unchanged.
+
 ## 4. Exit criteria (§10, restated so they can be checked)
 
-- [ ] A synthetic workspace reaches a recorded sale from an empty database
+- [x] A synthetic workspace reaches a recorded sale from an empty database
       without operator help; the checklist ticks every step on the way.
-- [ ] `firstSaleAt` is set exactly once per workspace with a sale.
+      `activation.db.spec.ts` drives one workspace through the API services
+      (room, night, slot plan, DJ application and confirmation, ticket takings)
+      and checks the checklist after each step: each action ticks its own step
+      and no step before it is done. Run it with
+      `TEST_DATABASE_URL=…/<name>_test npm test -w @essentials/api`.
+- [x] `firstSaleAt` is set exactly once per workspace with a sale.
+      `activation.db.spec.ts` re-edits the sold count and adds a second,
+      already-sold tier, and the stamp does not move.
 - [x] An owner invites staff; roles are per workspace and a second workspace
       never leaks rows into the first (`org-isolation.db.spec.ts` covers it).
       Invite creation and accept are covered by `invite.service.spec.ts`, and
       the two-workspace accept path by `invite.db.spec.ts` against a real
       `*_test` database.
       Run it with `TEST_DATABASE_URL=…/<name>_test npm test -w @essentials/api`.
-- [ ] Activation rate and median time-to-first-sale are reported from one query.
+- [x] Activation rate and median time-to-first-sale are reported from one query.
+      The runbook query in `docs/runbooks/activation-scorecard.md` is the one
+      source; `activation.db.spec.ts` runs the same shape narrowed to one
+      workspace and gets 100% and a median under a day. There is still no
+      production baseline, so no target is set.
 - [ ] `npm run smoke`, `npm run smoke:mfa`, `npm run e2e:dashboard`, the API
       tests and the web build pass; the deploy gate is unchanged.
 
