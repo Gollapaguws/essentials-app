@@ -91,10 +91,11 @@ Already built and live:
   `410 INVITE_UNAVAILABLE` so nobody can probe which invites exist.
 - Sign-in comes back to the invite: the page links to
   `/login?next=/invite/<token>`, and `lib/nextPath.ts` is the only place that
-  decides whether a `next` value is safe (a local path only, never another host
-  and never the sign-in page). `POST /auth/mfa` does not carry `next` through
-  yet, so a member with two-step verification lands on their home page and
-  reopens the link.
+  decides whether a `next` value is safe (a local path only, never another host,
+  never the sign-in page and never a sign-in step). It also carries that path
+  through the two-step and first-password screens
+  (`/auth/mfa?next=…`, `/auth/password?next=…`), so an invitee who must verify
+  or choose a password still lands back on the invite.
 - Verification: `invite.service.spec.ts` covers masking, the four unavailable
   states, email mismatch, single use, the concurrent-accept race, resend
   rotation, revoke, already-member, pending-invite, mail failure and the
@@ -102,7 +103,7 @@ Already built and live:
   `*_test` database: the membership lands in the named workspace only, another
   account cannot take the link, a second workspace's role leaves the first
   alone, an owner of B cannot invite into A, and one address has one live link.
-  `nextPath.spec.ts` covers the safe-path rule.
+  `nextPath.spec.ts` covers the safe-path rule and the carry through a step.
 
 Still open from this slice: a decline action (the doc above asked for one; a
 link that is not accepted simply expires, and `CANCEL` lets the owner withdraw

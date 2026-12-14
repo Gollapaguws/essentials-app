@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { landingPath, type MeResponse } from "@essentials/auth";
 import { isTransient, session } from "@/lib/session";
+import { nextPath, withNext } from "@/lib/nextPath";
 import { InfoTip } from "@/components/Tooltip";
 
 /**
@@ -20,7 +21,11 @@ export default function SetPasswordPage() {
   const [error, setError] = useState<string | null>(null);
 
   const leave = (me: MeResponse) =>
-    router.replace(me.mfaRequired ? "/auth/mfa" : landingPath(me.user.role ?? "guest"));
+    router.replace(
+      me.mfaRequired
+        ? withNext("/auth/mfa", window.location.search)
+        : (nextPath(window.location.search) ?? landingPath(me.user.role ?? "guest")),
+    );
 
   useEffect(() => {
     // Read here rather than with useSearchParams so the page keeps prerendering.
@@ -38,7 +43,7 @@ export default function SetPasswordPage() {
           setError("We couldn't confirm your session just now. Reload and try again.");
           return;
         }
-        router.replace("/login");
+        router.replace(withNext("/login", window.location.search));
         return;
       }
       // Already done, or never needed: don't trap the account on this screen.
@@ -65,7 +70,10 @@ export default function SetPasswordPage() {
       // The API clears the first-login flag, then signs every session out. The
       // browser must prove the new password once instead of keeping the old one.
       await session.setPassword(password);
-      window.location.replace("/dashboard/login?reset=1");
+      // Sign in again with the new password, and keep the invite that sent the
+      // visitor here: the reset hop is a full page load, so the path rides along.
+      const back = nextPath(window.location.search);
+      window.location.replace(`/dashboard/login?reset=1${back ? `&next=${encodeURIComponent(back)}` : ""}`);
     } catch (e) {
       setBusy(false);
       setError((e as Error).message);

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { DASHBOARD_ROLES, landingPath, type MeResponse } from "@essentials/auth";
 import { ApiError, isTransient, session } from "@/lib/session";
 import { siteAuth, siteAuthCallback, siteLoginUrl } from "@/lib/siteAuth";
-import { nextPath } from "@/lib/nextPath";
+import { nextPath, withNext } from "@/lib/nextPath";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 /** Sign-in for every dashboard role: email and password. */
@@ -27,20 +27,20 @@ export default function LoginPage() {
     // session cannot change its password once a factor exists, so the reset
     // screen has to wait until the authenticator has been proved.
     if (me.mfaRequired) {
-      router.replace("/auth/mfa");
+      router.replace(withNext("/auth/mfa", window.location.search));
       return;
     }
     // A new address picks its own password before any role gate applies.
     if (me.mustResetPassword) {
-      router.replace("/auth/password");
+      router.replace(withNext("/auth/password", window.location.search));
       return;
     }
     if (!DASHBOARD_ROLES.includes(me.user.role ?? "guest")) {
       setError("Dashboard is for DJs, promoters, venue managers, door staff and admins.");
       return;
     }
-    // An invite link names the page to return to. A two-step verification visit
-    // does not carry it through yet, so that path lands on the role's home page.
+    // An invite link names the page to return to. The two-step and password
+    // steps above carry it too, so an invitee arrives back at the invite.
     router.replace(nextPath(window.location.search) ?? landingPath(me.user.role));
   };
 

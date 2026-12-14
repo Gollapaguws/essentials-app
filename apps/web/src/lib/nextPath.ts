@@ -11,5 +11,18 @@ export function nextPath(search: string): string | null {
   if (!raw) return null;
   if (!raw.startsWith("/") || raw.startsWith("//")) return null;
   if (raw === "/login" || raw.startsWith("/login?") || raw.startsWith("/login/")) return null;
+  // A sign-in step is never a destination: it would only loop back here.
+  if (raw.startsWith("/auth/")) return null;
   return raw;
+}
+
+/**
+ * Carry the visitor's return path through a sign-in step
+ * (`/auth/mfa?next=/invite/<token>`). A step with no return path stays bare.
+ */
+export function withNext(path: string, search: string): string {
+  const target = nextPath(search);
+  if (!target) return path;
+  const join = path.includes("?") ? "&" : "?";
+  return `${path}${join}next=${encodeURIComponent(target)}`;
 }
