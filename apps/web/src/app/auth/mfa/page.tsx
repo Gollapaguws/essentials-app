@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { session } from "@/lib/session";
+import { nextPath, withNext } from "@/lib/nextPath";
 import { useAuth } from "@/components/AuthProvider";
 import { InfoTip } from "@/components/Tooltip";
 
@@ -29,8 +30,11 @@ export default function MfaPage() {
   const [error, setError] = useState<string | null>(null);
   const [identityFailed, setIdentityFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  // Read on mount, not while rendering: the server has no window.
+  const [loginHref, setLoginHref] = useState("/login");
 
   useEffect(() => {
+    setLoginHref(withNext("/login", window.location.search));
     (async () => {
       // Read the identity through the provider as well: its cached copy is what
       // the dashboard layout checks, so it must not stay behind this page's
@@ -51,7 +55,7 @@ export default function MfaPage() {
       // what escapes a stale redirect loop). A pending first-login reset comes
       // next; the password screen cannot run until this one is done.
       if (!me.mfaRequired) {
-        router.replace(me.mustResetPassword ? "/auth/password" : "/");
+        router.replace(me.mustResetPassword ? "/auth/password" : (nextPath(window.location.search) ?? "/"));
         return;
       }
 
@@ -93,7 +97,8 @@ export default function MfaPage() {
   const done = async () => {
     const me = await refresh();
     if (me && !me.mfaRequired) {
-      router.replace(me.mustResetPassword ? "/auth/password" : "/");
+      // The invite that sent the visitor through sign-in still names its page.
+      router.replace(me.mustResetPassword ? "/auth/password" : (nextPath(window.location.search) ?? "/"));
       return true;
     }
     return false;
@@ -229,7 +234,7 @@ export default function MfaPage() {
               TRY AGAIN
             </button>
             <p className="text-muted text-xs text-center">
-              <Link href="/login" className="text-neon hover:underline">
+              <Link href={loginHref} className="text-neon hover:underline">
                 Back to sign in
               </Link>
             </p>

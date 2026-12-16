@@ -9,7 +9,7 @@ import { whenDay as when } from "@/lib/when";
 
 const API_URL = API_BASE;
 
-/** Public lineup: every announced night, readable without an account. */
+/** Public lineup: the next four announced nights, readable without an account. */
 export default function Events() {
   const [events, setEvents] = useState([]);
   const [state, setState] = useState("loading");
@@ -18,7 +18,7 @@ export default function Events() {
     setPageMeta({
       title: "Events",
       description:
-        "Every announced SONUS night: warehouse parties, club nights and open-format sessions across South Africa.",
+        "The next SONUS nights: warehouse parties, club nights and open-format sessions across South Africa.",
       path: "/events",
     });
   }, []);
@@ -27,7 +27,7 @@ export default function Events() {
     fetch(`${API_URL}/site/events`)
       .then((r) => (r.ok ? r.json() : []))
       .then((rows) => {
-        setEvents(Array.isArray(rows) ? rows : []);
+        setEvents(Array.isArray(rows) ? rows.slice(0, 4) : []);
         setState("ready");
       })
       .catch(() => setState("error"));

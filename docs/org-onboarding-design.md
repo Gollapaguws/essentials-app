@@ -1,6 +1,11 @@
 # Organisation onboarding and invite flow
 
-*Design for review. No code written. Prerequisite: Phase 2 of
+*Design for review. Phase 3 shipped the invite core from this document —
+`WorkspaceInvite`, create/list/resend/revoke, public preview, accept and the
+`organisation-invite` mail — without `Membership.isOwner`, `OrgAuditEvent`, the
+owner-transfer routes or the workspace switcher. See
+[phase-3-onboarding-to-first-sale.md](phase-3-onboarding-to-first-sale.md) §3.3
+for exactly what landed. Prerequisite: Phase 2 of
 [saas-multi-tenant-plan.md](saas-multi-tenant-plan.md) — workspace switching and
 membership-role authorisation. Schema and routes below are the implementation
 contract; the UI sketches describe behaviour, not final markup.*

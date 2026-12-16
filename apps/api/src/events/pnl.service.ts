@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { prisma, type ChecklistPhase } from "@essentials/db";
+import { prisma, type ChecklistPhase, type Prisma } from "@essentials/db";
 import type { JwtUser } from "../common/roles.guard";
 import { assertCanManageEvent, eventScope } from "../common/org-scope";
 import { calculatePnl, type PnlSummary } from "./pnl";
@@ -39,6 +39,24 @@ function assertPnlAccess(user: JwtUser) {
 const clean = (value: string, max: number) => value.trim().slice(0, max);
 
 const nonNegative = (value: number) => Math.max(0, Math.round(Number(value) || 0));
+
+/**
+ * Stamp the night's first recorded sale, once.
+ *
+ * `firstSaleAt: null` in the filter is what makes "exactly once" true: a second
+ * writer racing the first matches no row, so the earlier timestamp stands. The
+ * caller passes the transaction it writes the tier in, so the stamp and the sale
+ * land together or not at all.
+ */
+async function stampFirstSale(tx: Prisma.TransactionClient, eventId: string) {
+  const sold = await tx.ticketTier.count({ where: { eventId, soldQty: { gt: 0 } } });
+  if (sold === 0) return;
+
+  await tx.event.updateMany({
+    where: { id: eventId, firstSaleAt: null },
+    data: { firstSaleAt: new Date() },
+  });
+}
 
 @Injectable()
 export class PnlService {
@@ -144,6 +162,7 @@ export class PnlService {
         venue: event.venue,
         promoterSplitPct: event.revenueSplitPromoterPct,
         venueFixedFee: event.venueFixedFee,
+        firstSaleAt: event.firstSaleAt,
       },
       tiers: event.ticketTiers,
       expenses: event.expenses,
@@ -194,15 +213,21 @@ export class PnlService {
       orderBy: { sortOrder: "desc" },
       select: { sortOrder: true },
     });
-    await prisma.ticketTier.create({
-      data: {
-        eventId,
-        name: clean(input.name, 40) || "Ticket",
-        price: nonNegative(input.price),
-        allocatedQty: nonNegative(input.allocatedQty),
-        soldQty: nonNegative(input.soldQty ?? 0),
-        sortOrder: (last?.sortOrder ?? -1) + 1,
-      },
+    const soldQty = nonNegative(input.soldQty ?? 0);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.ticketTier.create({
+        data: {
+          eventId,
+          name: clean(input.name, 40) || "Ticket",
+          price: nonNegative(input.price),
+          allocatedQty: nonNegative(input.allocatedQty),
+          soldQty,
+          sortOrder: (last?.sortOrder ?? -1) + 1,
+        },
+      });
+      // A tier can be added already sold — door takings entered after the night.
+      if (soldQty > 0) await stampFirstSale(tx, eventId);
     });
     return this.detail(user, eventId);
   }
@@ -222,8 +247,13 @@ export class PnlService {
     if (input.allocatedQty !== undefined) data.allocatedQty = nonNegative(input.allocatedQty);
     if (input.soldQty !== undefined) data.soldQty = nonNegative(input.soldQty);
 
-    const updated = await prisma.ticketTier.updateMany({ where: { id: tierId, eventId }, data });
-    if (!updated.count) throw new NotFoundException("Ticket tier not found");
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.ticketTier.updateMany({ where: { id: tierId, eventId }, data });
+      if (!updated.count) throw new NotFoundException("Ticket tier not found");
+      // Any tier above zero counts, not just this one: the stamp belongs to the
+      // night, and a second tier selling later must not move it.
+      if (data.soldQty !== undefined) await stampFirstSale(tx, eventId);
+    });
     return this.detail(user, eventId);
   }
 

@@ -7,6 +7,7 @@ import {
   HELP_LABELS,
   HELP_MANUALS,
   HELP_ORDER,
+  helpAnchor,
   isHelpRole,
   type HelpManual,
   type HelpRole,
@@ -87,7 +88,7 @@ function Manual({ manual }: { manual: HelpManual }) {
       </div>
 
       {manual.topics.map((topic, i) => (
-        <section key={topic.title} className="space-y-3">
+        <section key={topic.title} id={helpAnchor(topic.title)} className="space-y-3 scroll-mt-24">
           <h3 className="text-sm font-bold tracking-widest text-neon">
             {String(i + 1).padStart(2, "0")} · {topic.title.toUpperCase()}
           </h3>

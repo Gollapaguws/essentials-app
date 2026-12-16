@@ -11,6 +11,8 @@ import { ConsolePage } from "@/components/console/ConsolePage";
 import { PageHeader } from "@/components/console/PageHeader";
 import { Panel } from "@/components/console/Panel";
 import { Badge } from "@/components/console/Badge";
+import { helpHref } from "@/lib/help";
+import { publishStatus } from "@/lib/publishStatus";
 
 /** Matches MAX_PAGE_SIZE on the API: one page fills this screen, and never more. */
 const PAGE_SIZE = 200;
@@ -723,6 +725,7 @@ export default function EventManager() {
             </thead>
             <tbody>
               {events.map((e) => {
+                const publish = publishStatus(e.status);
                 return (
                   <Fragment key={e.id}>
                     <tr
@@ -744,7 +747,14 @@ export default function EventManager() {
                       </td>
                       <td className="px-4 py-3 text-muted">{e.venue.name}</td>
                       <td className="px-4 py-3">{new Date(e.date).toLocaleDateString()}</td>
-                      <td className="px-4 py-3"><span className={e.status === "approved" || e.status === "live" ? "text-neon" : "text-muted"}>{e.status}</span></td>
+                      <td className="px-4 py-3">
+                        <span className={e.status === "approved" || e.status === "live" ? "text-neon" : "text-muted"}>
+                          {publish.label}
+                        </span>
+                        {e.status === "pending_venue_approval" && (
+                          <p className="mt-1 max-w-[16rem] text-xs text-muted">{publish.next}</p>
+                        )}
+                      </td>
                       <td className="px-4 py-3">{e._count.guestLists}/{e.capacity}</td>
                       <td className="px-4 py-3 space-x-2">
                         {canEditEvents && (
@@ -1062,7 +1072,14 @@ export default function EventManager() {
                 );
               })}
               {!events.length && (
-                <tr><td colSpan={6} className="px-4 py-6 text-center text-muted">No events yet. Seed the demo data to see one.</td></tr>
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-muted">
+                    No events yet. Create your first night with the form above, then{" "}
+                    <Link href={helpHref("promoter", "Creating and managing events")} className="text-neon underline">
+                      send it to the venue
+                    </Link>{" "}— a night you own is published at once.
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>

@@ -15,6 +15,15 @@ export type AccountNotice =
   | { kind: "mfa-changed"; enabled: boolean }
   | { kind: "mailbox-created"; address: string }
   | {
+      kind: "workspace-invite";
+      organisation: string;
+      inviter: string;
+      role: string;
+      url: string;
+      expiresOn: string;
+      hasAccount: boolean;
+    }
+  | {
       kind: "statement";
       month: string;
       dj: string;
@@ -106,6 +115,18 @@ export function renderAccountNotice(
         ),
         `Agreed ${money(notice.totals.agreed)} · invoiced ${money(notice.totals.invoiced)} · paid ${money(notice.totals.paid)} · outstanding ${money(notice.totals.outstanding)}.`,
         `You can download the CSV any time from ${appUrl} → Statements.`,
+      ];
+      break;
+    }
+    case "workspace-invite": {
+      subject = `You're invited to join ${notice.organisation}`;
+      paragraphs = [
+        `${notice.inviter} invited you to ${notice.organisation} as ${roleLabel(notice.role)}.`,
+        notice.hasAccount
+          ? `Open this link to join: ${notice.url}`
+          : `Open this link to create your account and join: ${notice.url}`,
+        `The invite expires on ${notice.expiresOn}. Ask the workspace owner for a new one if it runs out.`,
+        "If you were not expecting this, you can ignore it — nothing is created until someone accepts.",
       ];
       break;
     }

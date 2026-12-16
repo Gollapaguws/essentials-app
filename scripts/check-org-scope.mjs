@@ -46,6 +46,10 @@ const ALLOWED = new Map([
     "reached through its event: promotions.service scopes the event with eventScope() and assertCanManageEvent() before every query",
   ],
   [
+    "WorkspaceInvite",
+    "invites to a workspace; owner routes read by exact orgId after assertManager, and pendingFor(email) reads only rows addressed to the caller's own verified email",
+  ],
+  [
     "StreamTarget",
     "platform simulcast infrastructure, not customer data: admin-only routes and the worker, keyed by id",
   ],

@@ -208,9 +208,12 @@ export class PlatformService {
           AND: [eventsWhere, { status: { in: [EventStatus.approved, EventStatus.live] } }],
         },
       }),
-      // A sale is a ticket tier that has sold at least one, which is the same
-      // number the night's P&L shows as revenue.
-      prisma.ticketTier.count({ where: { soldQty: { gt: 0 }, event: eventsWhere } }),
+      // A sale is a night carrying the first-sale stamp the P&L sets. Reading the
+      // stamp, not `soldQty`, keeps the checklist and the activation scorecard on
+      // the same number.
+      prisma.event.count({
+        where: { AND: [eventsWhere, { firstSaleAt: { not: null } }] },
+      }),
     ]);
 
     const steps = {

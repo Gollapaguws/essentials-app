@@ -8,6 +8,7 @@ import {
   UpdateOrganisationMemberDto,
   UpdateVenueManagerDto,
 } from "./platform.dto";
+import { InviteService } from "./invite.service";
 import { PlatformService } from "./platform.service";
 
 /**
@@ -17,12 +18,22 @@ import { PlatformService } from "./platform.service";
 @Controller("platform")
 @UseGuards(SupabaseAuthGuard)
 export class PlatformController {
-  constructor(private readonly platform: PlatformService) {}
+  constructor(
+    private readonly platform: PlatformService,
+    private readonly invites: InviteService,
+  ) {}
 
-  /** Active workspace plus every workspace the caller may use. */
+  /**
+   * Active workspace plus every workspace the caller may use, and any invite
+   * waiting on their email so the dashboard can offer to join.
+   */
   @Get("context")
-  context(@CurrentUser() user: JwtUser, @Headers("x-org-id") orgId?: string) {
-    return this.platform.context(user.sub, user.role, user.email, orgId?.trim() || undefined);
+  async context(@CurrentUser() user: JwtUser, @Headers("x-org-id") orgId?: string) {
+    const [context, pendingInvites] = await Promise.all([
+      this.platform.context(user.sub, user.role, user.email, orgId?.trim() || undefined),
+      this.invites.pendingFor(user.email).catch(() => []),
+    ]);
+    return { ...context, pendingInvites };
   }
 
   /** First-run checklist shown on a promoter's dashboard until setup is done. */

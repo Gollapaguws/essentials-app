@@ -458,6 +458,23 @@ export const HELP_MANUALS: Record<HelpRole, HelpManual> = {
   },
 };
 
+/** A stable anchor for one topic on the Help page, so an empty screen can link to it. */
+export function helpAnchor(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Where an empty screen sends a role: the Help topic that answers it, or the
+ * whole manual when the topic is not in that role's manual.
+ */
+export function helpHref(role: HelpRole, topic: string): string {
+  const has = HELP_MANUALS[role].topics.some((t) => t.title === topic);
+  return has ? `/help#${helpAnchor(topic)}` : "/help";
+}
+
 /** Reading order in the Help index. */
 export const HELP_ORDER: HelpRole[] = ["artist", "promoter", "venue_manager", "door", "admin"];
 
