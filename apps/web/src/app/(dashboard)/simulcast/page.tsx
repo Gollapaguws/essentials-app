@@ -7,7 +7,16 @@ import { errorMessage } from "@/lib/errors";
 import { useResource } from "@/hooks/useResource";
 
 interface Target { id: string; platform: string; label: string | null; url: string; enabled: boolean; live: boolean; error: string | null }
-interface LiveStatus { live: boolean; studioLive: boolean; rtspUrl: string; simulcast: Record<string, boolean> }
+interface LiveProfile { label: string; video: { bitrateKbps: number; maxKbps: number; bufferKbps: number; keyframeSeconds: number }; audio: { bitrateKbps: number; sampleRateHz: number; channels: number } }
+interface StudioProfile { videoKbps: number | null; maxVideoKbps: number | null; audioKbps: number | null; audioHz: number | null; audioChannels: number | null; keyframeSeconds: number | null; segmentSeconds: number | null; playlistSegments: number | null }
+interface LiveSettings {
+  ingest: LiveProfile;
+  restream: LiveProfile;
+  restreamHls: { segmentSeconds: number; playlistSegments: number };
+  studio: StudioProfile | null;
+  player: { liveSyncDurationCount: number; liveMaxLatencyDurationCount: number; maxBufferLength: number; maxMaxBufferLength: number; backBufferLength: number; startFragPrefetch: boolean; maxLiveSyncPlaybackRate: number };
+}
+interface LiveStatus { live: boolean; studioLive: boolean; rtspUrl: string; simulcast: Record<string, boolean>; settings?: LiveSettings }
 
 const PLATFORMS: { key: string; label: string; hint: string }[] = [
   { key: "youtube", label: "YouTube Live", hint: "YouTube Studio → Go live → stream key. URL: rtmp://a.rtmp.youtube.com/live2/<key>" },
@@ -90,6 +99,45 @@ export default function Simulcast() {
           are never shown again.
           {(status?.live || status?.studioLive) && <span className="text-neon font-bold"> ● BROADCAST IS LIVE — pushing to {Object.values(status.simulcast ?? {}).filter(Boolean).length} platform(s)</span>}
         </p>
+
+        {status?.settings && (
+          <section aria-label="Stream settings" className="space-y-3">
+            <h2 className="text-sm font-bold uppercase tracking-wider">Stream settings</h2>
+            <p className="text-muted text-xs">Read from the running encoders. These are the numbers viewers actually receive.</p>
+            <div className="grid md:grid-cols-2 gap-3">
+              <Group title={status.settings.ingest.label} note="Screen capture sent by the browser GO LIVE button">
+                <Row label="Video target" value={kbps(status.settings.ingest.video.bitrateKbps)} />
+                <Row label="Video peak" value={kbps(status.settings.ingest.video.maxKbps)} />
+                <Row label="Video buffer" value={kbps(status.settings.ingest.video.bufferKbps)} />
+                <Row label="Keyframe every" value={`${status.settings.ingest.video.keyframeSeconds}s`} />
+                <Row label="Audio" value={`${kbps(status.settings.ingest.audio.bitrateKbps)} · ${status.settings.ingest.audio.sampleRateHz} Hz · ${channels(status.settings.ingest.audio.channels)}`} />
+              </Group>
+              <Group title={status.settings.restream.label} note={`External source pushed to the site HLS playlist (${status.settings.restreamHls.segmentSeconds}s segments, ${status.settings.restreamHls.playlistSegments} kept)`}>
+                <Row label="Video target" value={kbps(status.settings.restream.video.bitrateKbps)} />
+                <Row label="Video peak" value={kbps(status.settings.restream.video.maxKbps)} />
+                <Row label="Video buffer" value={kbps(status.settings.restream.video.bufferKbps)} />
+                <Row label="Keyframe every" value={`${status.settings.restream.video.keyframeSeconds}s`} />
+                <Row label="Audio" value={`${kbps(status.settings.restream.audio.bitrateKbps)} · ${status.settings.restream.audio.sampleRateHz} Hz · ${channels(status.settings.restream.audio.channels)}`} />
+              </Group>
+              <Group title="Studio (MediaMTX)" note={status.settings.studio ? "Transcode configured on the MediaMTX server" : "MediaMTX config not found on this host"}>
+                <Row label="Video target" value={kbps(status.settings.studio?.videoKbps)} />
+                <Row label="Video peak" value={kbps(status.settings.studio?.maxVideoKbps)} />
+                <Row label="Keyframe every" value={status.settings.studio?.keyframeSeconds == null ? "—" : `${status.settings.studio.keyframeSeconds}s`} />
+                <Row label="HLS segment" value={status.settings.studio?.segmentSeconds == null ? "—" : `${status.settings.studio.segmentSeconds}s`} />
+                <Row label="Playlist segments" value={status.settings.studio?.playlistSegments == null ? "—" : String(status.settings.studio.playlistSegments)} />
+                <Row label="Audio" value={`${kbps(status.settings.studio?.audioKbps)} · ${status.settings.studio?.audioHz == null ? "—" : `${status.settings.studio.audioHz} Hz`} · ${channels(status.settings.studio?.audioChannels)}`} />
+              </Group>
+              <Group title="Player buffer" note="Shared by the public player so its delay and buffer match the encoders">
+                <Row label="Start delay" value={`${status.settings.player.liveSyncDurationCount}s`} />
+                <Row label="Maximum delay" value={`${status.settings.player.liveMaxLatencyDurationCount}s`} />
+                <Row label="Forward buffer" value={`${status.settings.player.maxBufferLength}s (max ${status.settings.player.maxMaxBufferLength}s)`} />
+                <Row label="Back buffer" value={`${status.settings.player.backBufferLength}s`} />
+                <Row label="First-fragment prefetch" value={status.settings.player.startFragPrefetch ? "on" : "off"} />
+                <Row label="Playback-rate chase" value={status.settings.player.maxLiveSyncPlaybackRate === 1 ? "off (keeps music in tune)" : `up to ${status.settings.player.maxLiveSyncPlaybackRate}x`} />
+              </Group>
+            </div>
+          </section>
+        )}
         {loadError && (
           <p role="alert" className="text-alert text-sm">
             {loadError}
