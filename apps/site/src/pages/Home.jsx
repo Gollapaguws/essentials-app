@@ -18,7 +18,8 @@ import { setPageMeta, setStructuredData } from "@/lib/share";
 export default function Home() {
   const content = useSiteContent();
   const { search } = useLocation();
-  // The front page shows the next four nights only; the full season is on /events.
+  // The front page is a poster, not the full calendar: show the next four
+  // nights and let the events page carry the rest.
   const featured = useMemo(
     () => (Array.isArray(content.events) ? content.events : []).slice(0, 4),
     [content.events],

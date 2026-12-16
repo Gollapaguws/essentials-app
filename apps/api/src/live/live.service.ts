@@ -2,6 +2,13 @@ import { Injectable, OnModuleDestroy, Logger } from "@nestjs/common";
 import { spawn, type ChildProcess } from "child_process";
 import { mkdirSync, statSync } from "fs";
 import { SimulcastService } from "./simulcast.service";
+import {
+  INGEST_PROFILE,
+  PLAYER_SETTINGS,
+  RESTREAM_HLS,
+  RESTREAM_PROFILE,
+  StudioProfileReader,
+} from "./live-profile";
 
 // RTSP is served by a dedicated MediaMTX server (ffmpeg 6.1 on Ubuntu cannot
 // bind its own RTSP muxer). ffmpeg pushes as a client; MediaMTX serves it
@@ -12,6 +19,7 @@ const RTSP_PATH = "essentials";
 const RTSP_PUSH = `rtsp://publish:${process.env.RTSP_PUBLISH_PASS ?? ""}@127.0.0.1:8554/${RTSP_PATH}`;
 const HLS_DIR = process.env.HLS_DIR ?? "/var/www/essentialsedm/hls";
 const HLS_PLAYLIST = `${HLS_DIR}/stream.m3u8`;
+const INGEST_FPS = 25;
 
 export interface LiveBroadcaster {
   /** The booking whose window this broadcast runs inside; null for studio/admin. */
@@ -37,6 +45,7 @@ export class LiveService implements OnModuleDestroy {
   private sourceUrl: string | null = null;
   private broadcaster: LiveBroadcaster | null = null;
   private readonly simulcastTimer: NodeJS.Timeout;
+  private readonly studioSettings = new StudioProfileReader();
 
   constructor(simulcast: SimulcastService) {
     this.simulcast = simulcast;
@@ -68,12 +77,22 @@ export class LiveService implements OnModuleDestroy {
         "-vf", "scale=w='min(640,iw)':h='min(360,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
         // Lock output to a sane 30 fps CFR so timestamps stay monotonic.
-        "-r", "25", "-vsync", "cfr",
+        "-r", String(INGEST_FPS), "-vsync", "cfr",
         // A keyframe every 2s lines up HLS segments and lets a player recover fast.
         // 1s keyframes: MediaMTX cuts HLS segments on keyframes, so this yields
         // 1s segments and a much finer-grained live window for the player.
-        "-pix_fmt", "yuv420p", "-g", "25", "-b:v", "600k", "-maxrate", "750k", "-bufsize", "1200k",
-        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "96k",
+        "-pix_fmt", "yuv420p",
+        "-g", String(INGEST_FPS * INGEST_PROFILE.video.keyframeSeconds),
+        "-b:v", `${INGEST_PROFILE.video.bitrateKbps}k`,
+        "-maxrate", `${INGEST_PROFILE.video.maxKbps}k`,
+        "-bufsize", `${INGEST_PROFILE.video.bufferKbps}k`,
+        // The picture is already deliberately small; the audio is what people
+        // listen to, so it stays 48 kHz stereo AAC at 192k (transparent for
+        // music) instead of 96k, which audibly dulled the top end.
+        "-c:a", "aac", "-profile:a", "aac_low",
+        "-ar", String(INGEST_PROFILE.audio.sampleRateHz),
+        "-ac", String(INGEST_PROFILE.audio.channels),
+        "-b:a", `${INGEST_PROFILE.audio.bitrateKbps}k`,
         "-muxdelay", "0",
         "-f", "rtsp", "-rtsp_transport", "tcp",
         RTSP_PUSH,
@@ -202,10 +221,26 @@ export class LiveService implements OnModuleDestroy {
       [
         "-hide_banner", "-loglevel", "error",
         ...input,
+        // Low/medium picture, best audio: 48 kHz stereo AAC at 192k is
+        // transparent for music, and matches the usual 48 kHz source so the
+        // audio is not resampled on the way to the player.
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
-        "-b:v", "2500k", "-maxrate", "3000k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2",
-        "-f", "hls", "-hls_time", "2", "-hls_list_size", "3", "-hls_flags", "delete_segments",
+        "-b:v", `${RESTREAM_PROFILE.video.bitrateKbps}k`,
+        "-maxrate", `${RESTREAM_PROFILE.video.maxKbps}k`,
+        "-bufsize", `${RESTREAM_PROFILE.video.bufferKbps}k`, "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-profile:a", "aac_low",
+        "-b:a", `${RESTREAM_PROFILE.audio.bitrateKbps}k`,
+        "-ar", String(RESTREAM_PROFILE.audio.sampleRateHz),
+        "-ac", String(RESTREAM_PROFILE.audio.channels),
+        // HLS can only cut on a keyframe. Forcing one per second keeps the
+        // segments 1s long instead of the encoder default (~4s), so the player
+        // starts sooner and stays closer to live with the same buffer.
+        "-force_key_frames", `expr:gte(t,n_forced*${RESTREAM_PROFILE.video.keyframeSeconds})`,
+        "-sc_threshold", "0",
+        "-f", "hls",
+        "-hls_time", String(RESTREAM_HLS.segmentSeconds),
+        "-hls_list_size", String(RESTREAM_HLS.playlistSegments),
+        "-hls_flags", "delete_segments",
         HLS_PLAYLIST,
       ],
       { stdio: ["ignore", "ignore", "pipe"] },
@@ -242,6 +277,17 @@ export class LiveService implements OnModuleDestroy {
       source: this.sourceUrl,
       sourceUp: !!(this.sourceProc && !this.sourceProc.killed),
       broadcaster: this.broadcaster,
+      // The tuning behind every path, so the admin Streaming page can show it
+      // instead of describing it in prose that drifts from the encoders.
+      settings: {
+        ingest: INGEST_PROFILE,
+        restream: RESTREAM_PROFILE,
+        restreamHls: RESTREAM_HLS,
+        // Read from the installed MediaMTX config: that line drives the studio
+        // transcode, so it is the only truthful source for those numbers.
+        studio: this.studioSettings.read(),
+        player: PLAYER_SETTINGS,
+      },
       // A browser Go Live is published to MediaMTX, whose HLS is proxied at
       // /live-hls/. An admin restream still renders its own /hls/stream.m3u8.
       // MediaMTX answers the bare multivariant URL with a 302 to the same path

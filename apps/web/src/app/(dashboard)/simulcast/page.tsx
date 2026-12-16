@@ -20,6 +20,30 @@ const PLATFORMS: { key: string; label: string; hint: string }[] = [
 
 const labelFor = (k: string) => PLATFORMS.find((p) => p.key === k)?.label ?? k;
 
+const kbps = (v: number | null | undefined) => (v == null ? "—" : `${v} kbps`);
+const channels = (n: number | null | undefined) => (n === 2 ? "stereo" : n === 1 ? "mono" : "—");
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <span className="text-neutral-500">{label}</span>
+      <span className="font-mono text-xs text-right">{value}</span>
+    </div>
+  );
+}
+
+function Group({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+  return (
+    <div className="border border-line rounded-lg p-3 space-y-1.5">
+      <div>
+        <p className="text-xs uppercase tracking-wider text-neutral-300">{title}</p>
+        <p className="text-neutral-500 text-[11px]">{note}</p>
+      </div>
+      <div className="space-y-1">{children}</div>
+    </div>
+  );
+}
+
 /** Admin: simulcast targets — GO LIVE pushes to every enabled platform. */
 export default function Simulcast() {
   const targetsSource = useResource<Target[]>("/live/targets");
