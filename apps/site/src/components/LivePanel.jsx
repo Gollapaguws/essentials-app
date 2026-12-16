@@ -9,6 +9,20 @@ import { SITE_URL } from "@/lib/apiBase";
  * - restream: any RTSP/HTTP/HLS source set by an admin is played here (hls.js)
  * - GO LIVE: admin captures screen+audio → server FFmpeg → rtsp://sonus.essentialsedm.com:8554/essentials
  */
+// Buffer and latency numbers are served by the API (`/live/status` →
+// `settings.player`) so this player and the admin Streaming page can never
+// disagree. This copy is only the first-render fallback, before the first
+// status request lands; the API values win from then on.
+const FALLBACK_PLAYER = {
+  liveSyncDurationCount: 2,
+  liveMaxLatencyDurationCount: 4,
+  maxBufferLength: 10,
+  maxMaxBufferLength: 20,
+  backBufferLength: 10,
+  startFragPrefetch: true,
+  maxLiveSyncPlaybackRate: 1,
+};
+
 const scheduleWhen = (iso) => {
   if (!iso) return "";
   const date = new Date(iso);
@@ -35,6 +49,10 @@ export default function LivePanel({ idleLoop = "" }) {
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
   const ingestRef = useRef(null);
+  // The Hls instance is rebuilt only when the stream URL changes, so read the
+  // latest settings from a ref rather than re-running the effect on every poll.
+  const playerRef = useRef(FALLBACK_PLAYER);
+  playerRef.current = status.settings?.player ?? FALLBACK_PLAYER;
 
   useEffect(() => {
     fetchMe().then(setMe);
@@ -69,27 +87,14 @@ export default function LivePanel({ idleLoop = "" }) {
         // of freezing the feed.
         lowLatencyMode: false,
         liveDurationInfinity: true,
-        // Segments are 1s (the encoders force a keyframe every second), so
-        // 2 segments back is ~2s behind live: enough to start cleanly without
-        // making anybody listen to a growing buffer.
-        liveSyncDurationCount: 2,
-        liveMaxLatencyDurationCount: 4,
-        // Forward buffer is capped low on purpose. The old 40s ceiling let the
-        // player drift half a minute behind the room on a healthy connection;
-        // 10s is still five segment-fetches of slack.
-        maxBufferLength: 10,
-        maxMaxBufferLength: 20,
-        backBufferLength: 10,
-        // Fetch the first fragment while the level is still being picked, so
-        // the player starts on the first fragment instead of buffering first.
-        startFragPrefetch: true,
+        // Buffer/latency numbers come from the API: 1s segments, ~2s back to
+        // start, a low forward ceiling so the player cannot drift half a minute
+        // behind the room, and no playback-rate chase (it detunes music).
+        ...playerRef.current,
         // Retry a segment instead of leaving the player stalled and rebuffering.
         manifestLoadingMaxRetry: 4,
         levelLoadingMaxRetry: 4,
         fragLoadingMaxRetry: 6,
-        // 1x: never chase the live edge by speeding playback up, which detunes
-        // music slightly and makes the picture jump.
-        maxLiveSyncPlaybackRate: 1,
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) return;

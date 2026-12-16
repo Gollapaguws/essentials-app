@@ -164,6 +164,72 @@ function clock(total: number): string {
   return hours ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
 
+interface ChatMessage {
+  id: string;
+  name: string;
+  body: string;
+  createdAt: string;
+}
+
+/** The public front-page room chat, read from the same endpoint the site polls. */
+function RoomChat() {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch(`${API_URL}/site/chat`, { signal: controller.signal });
+        if (!res.ok) return;
+        const rows = await res.json();
+        if (Array.isArray(rows)) setMessages(rows);
+      } catch {
+        // A dropped poll retries on the next tick; no banner needed.
+      }
+    };
+    void load();
+    const id = setInterval(() => void load(), 5000);
+    return () => {
+      controller.abort();
+      clearInterval(id);
+    };
+  }, []);
+
+  return (
+    <section
+      aria-label="Room chat"
+      className="border border-line bg-surface rounded-xl p-4 space-y-3"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-bold uppercase tracking-wider text-neon">Room chat</h2>
+          <p className="text-muted text-xs mt-1">
+            The public front-page chat, live while you broadcast.
+          </p>
+        </div>
+        <span className="text-[10px] font-black tracking-widest text-muted">
+          {messages.length ? `${messages.length} IN THE LOG` : "NO MESSAGES YET"}
+        </span>
+      </div>
+      <div className="max-h-64 overflow-y-auto space-y-2 border border-line bg-bg rounded-lg p-3">
+        {messages.length === 0 ? (
+          <p className="text-muted text-xs">The room is quiet. Messages from the site appear here.</p>
+        ) : (
+          messages.map((message) => (
+            <p key={message.id} className="text-sm text-fg break-words">
+              <span className="font-mono text-[11px] text-muted mr-2">
+                {timeLabel(message.createdAt)}
+              </span>
+              <span className="font-bold text-neon mr-2">{message.name}</span>
+              <span>{message.body}</span>
+            </p>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+
 /**
  * DJ studio: camera or screen plus the mixer's input device, straight from the
  * browser. MediaRecorder → WebSocket → the same RTSP/HLS pipeline the public
@@ -856,6 +922,8 @@ export default function GoLive() {
             )}
           </div>
         </section>
+
+        <RoomChat />
 
         <section className="border border-line bg-surface rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">

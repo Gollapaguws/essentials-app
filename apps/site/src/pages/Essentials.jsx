@@ -23,6 +23,9 @@ import { ESSENTIALS_URL, SONUS_URL } from "@/lib/room";
  */
 export default function Essentials() {
   const content = useSiteContent();
+  // Same poster rule as the SONUS front page: the next four nights from the
+  // live SONUS lineup, never the whole calendar.
+  const featuredEvents = (Array.isArray(content.events) ? content.events : []).slice(0, 4);
 
   useEffect(() => {
     setPageMeta({
@@ -62,7 +65,7 @@ export default function Essentials() {
       <main>
         <Hero />
         <Broadcast />
-        <Lineup events={content.events} />
+        <Lineup events={featuredEvents} />
         <Roster />
 
         <section id="collective" className="ess-sec ess-collective">
