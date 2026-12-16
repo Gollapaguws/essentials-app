@@ -110,7 +110,7 @@ export default function LiveChat() {
       <div className="noir-chat">
         <div className="noir-chat-head">
           <span className="noir-micro">OPEN CHANNEL</span>
-          <span className="noir-micro">{messages.length ? `${messages.length} IN THE LOG` : "NO MESSAGES YET"}</span>
+          <span className="noir-micro">{messages.length ? `${messages.length} MESSAGES` : "NO MESSAGES YET"}</span>
         </div>
 
         <div className="noir-chat-log" ref={logRef} aria-live="polite">

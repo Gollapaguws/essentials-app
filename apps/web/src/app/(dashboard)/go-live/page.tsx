@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { useAuth } from "@/components/AuthProvider";
@@ -171,9 +171,19 @@ interface ChatMessage {
   createdAt: string;
 }
 
-/** The public front-page room chat, read from the same endpoint the site polls. */
-function RoomChat() {
+/** The public front-page room chat: reads and posts to the same endpoint the site uses. */
+function RoomChat({ defaultName }: { defaultName: string }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [name, setName] = useState("");
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
+
+  // Fill the stage name once the profile loads, unless the DJ typed their own.
+  useEffect(() => {
+    if (defaultName) setName((current) => current || defaultName);
+  }, [defaultName]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -195,6 +205,46 @@ function RoomChat() {
     };
   }, []);
 
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [messages]);
+
+  const send = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sending) return;
+    setError(null);
+    const cleanName = name.trim();
+    const cleanBody = body.trim();
+    if (cleanName.length < 2) return setError("Pick a name of at least 2 characters.");
+    if (!cleanBody) return setError("Type a message first.");
+
+    setSending(true);
+    try {
+      const res = await fetch(`${API_URL}/site/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: cleanName, body: cleanBody }),
+      });
+      if (res.status === 429) throw new Error("Slow down — the room allows a few messages a minute.");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { message?: string }).message ?? "That message did not send.");
+      }
+      setName(cleanName);
+      setBody("");
+      const list = await fetch(`${API_URL}/site/chat`).then((r) => r.json()).catch(() => null);
+      if (Array.isArray(list)) setMessages(list);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That message did not send.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const field =
+    "w-full bg-bg border border-line rounded-lg px-3 py-2 text-sm focus:border-neon outline-none";
+
   return (
     <section
       aria-label="Room chat"
@@ -204,14 +254,18 @@ function RoomChat() {
         <div>
           <h2 className="text-sm font-bold uppercase tracking-wider text-neon">Room chat</h2>
           <p className="text-muted text-xs mt-1">
-            The public front-page chat, live while you broadcast.
+            The public front-page chat, live while you broadcast. Your messages show on the site
+            too.
           </p>
         </div>
         <span className="text-[10px] font-black tracking-widest text-muted">
-          {messages.length ? `${messages.length} IN THE LOG` : "NO MESSAGES YET"}
+          {messages.length ? `${messages.length} MESSAGES` : "NO MESSAGES YET"}
         </span>
       </div>
-      <div className="max-h-64 overflow-y-auto space-y-2 border border-line bg-bg rounded-lg p-3">
+      <div
+        ref={logRef}
+        className="max-h-64 overflow-y-auto space-y-2 border border-line bg-bg rounded-lg p-3"
+      >
         {messages.length === 0 ? (
           <p className="text-muted text-xs">The room is quiet. Messages from the site appear here.</p>
         ) : (
@@ -226,6 +280,32 @@ function RoomChat() {
           ))
         )}
       </div>
+      {error && <p className="text-alert text-xs">{error}</p>}
+      <form onSubmit={send} className="grid sm:grid-cols-[160px_1fr_auto] gap-2">
+        <input
+          className={field}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Your name"
+          maxLength={24}
+          aria-label="Chat name"
+        />
+        <input
+          className={field}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="Say something to the room"
+          maxLength={280}
+          aria-label="Chat message"
+        />
+        <button
+          type="submit"
+          disabled={sending}
+          className="bg-neon text-bg font-black rounded-lg px-4 py-2 text-xs tracking-widest disabled:opacity-40"
+        >
+          {sending ? "SENDING…" : "SEND"}
+        </button>
+      </form>
     </section>
   );
 }
@@ -923,7 +1003,7 @@ export default function GoLive() {
           </div>
         </section>
 
-        <RoomChat />
+        <RoomChat defaultName={artistName} />
 
         <section className="border border-line bg-surface rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
