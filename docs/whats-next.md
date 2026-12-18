@@ -2,14 +2,18 @@
 
 *Draft for sharing with clients. Order and scope may shift; no dates are promised here.*
 
-We have just shipped slot-based nights, an hourly DJ fee, a hard event budget, completion-gated invoicing, the fixed R4.95/km travel rate and a DJ earnings view. Here is what we are picking up next.
+Since the last update, promoters can plan a night from the phone, DJs can see what a slot pays before applying, a single slot can carry its own fee, and every upcoming night's remaining budget sits on one screen. Travel is a single R4.95/km rate set by ESSENTIALS. Here is what we are picking up next.
 
 | What's next | What it means for you | Where you'll see it |
 | --- | --- | --- |
-| **Slots, budget and pay in the mobile app** | Promoters can build and cap a night, and DJs can check what a slot pays, from a phone instead of the web dashboard. | Mobile app |
-| **One travel rate for every DJ** | The standard rate is R4.95/km. Right now profiles created earlier can still carry their own rate, and the Settings screen reports the rate most DJs are on. Next step is moving every profile onto the single rate, so there is one number and no "mixed" state. | Settings, DJ profiles, invoices |
-| **A different fee for a headline slot** | Today one hourly rate covers the whole night. Next, a single slot — the headline set — can pay a different rate without changing the rest of the plan. | Events → Slots & budget |
-| **Remaining budget across all upcoming nights** | The budget view is per event. Next, one screen shows every upcoming night, what is committed and how much room is left before confirmations stop. | Events / Analytics |
+| **Subscribe and pay for a plan** | Plans exist but there is no checkout yet; existing workspaces are comped while it is built. Next, an owner can choose a plan, pay by card and get a receipt without involving us. | Settings → Plan & billing |
+| **Paid ticket tiers** | Sell a set number of tickets online, each with its own price and a sales window that opens and closes; the same pass checks people in at the door. | Events → Tickets, Door |
+| **The Viewing Room as a paid module** | Scheduled sessions with a viewer cap, a stream key per workspace and a defined recording-retention window. Streaming is free and single-channel today. | Live / Viewing Room |
+| **Hosts, hostesses and door staff** | Profiles with rates and availability, and assignments tied to a night, so staffing is arranged in the product instead of over chat. | Staffing |
+| **Reviews with photos** | People who attended can review a night afterwards, with moderation before it appears publicly. | Public event pages |
+| **The mobile app in the app stores** | The app is built; next is distributing it through the App Store and Play Store. | Mobile app |
+
+Plan checkout waits on the VAT and pricing decision, and a public Viewing Room launch waits on music-performance licences. Both are business calls, not build steps.
 
 ## How we choose what comes next
 
